@@ -135,7 +135,7 @@ function onPayoutClick(event: Event) {
         :class="isAdminMode ? 'cursor-pointer hover:bg-amber-100' : ''"
         @click.stop="onBalanceClick"
       >
-        <span class="text-3xl">🪙</span>
+        <Icon icon="mdi:coins" class="w-8 h-8 text-amber-500" />
         <span class="text-2xl font-bold text-amber-700">${{ formatCents(child.allowanceBalanceCents) }}</span>
       </div>
       <div v-else class="flex items-center gap-1 bg-amber-50 rounded-full px-3 py-1">
