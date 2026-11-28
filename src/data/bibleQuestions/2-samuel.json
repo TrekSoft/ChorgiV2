@@ -42,9 +42,9 @@
     "verses": [12, 13, 16]
   },
   "8": {
-    "question": "How many chariots did David keep from the ones he captured from King Hadadezer?",
-    "answers": ["He kept one thousand chariots", "He kept one hundred chariots", "He kept seven hundred chariots", "He kept twenty thousand chariots"],
-    "correctIndex": 1,
+    "question": "What did David do with the chariot horses he captured from King Hadadezer?",
+    "answers": ["He hamstrung them all except enough for one hundred chariots", "He kept every one of them for his army", "He sent them all back to Hadadezer", "He traded them all for gold and silver"],
+    "correctIndex": 0,
     "verses": [4]
   },
   "9": {
