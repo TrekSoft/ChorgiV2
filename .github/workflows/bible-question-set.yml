@@ -1,0 +1,47 @@
+name: Set Bible quiz question
+
+# Write one chapter's quiz question into Firestore (bibleQuestions/<slug>) —
+# the database write path for question edits, now that the questions live
+# in the database instead of local JSON files.
+#   gh workflow run bible-question-set.yml -f book=genesis -f chapter=10 -f question='<json>'
+# The job prints the question back from Firestore and fails if the
+# read-back does not match.
+
+on:
+  workflow_dispatch:
+    inputs:
+      book:
+        description: 'Book slug, e.g. genesis'
+        required: true
+        type: string
+      chapter:
+        description: 'Chapter number, e.g. 10'
+        required: true
+        type: string
+      question:
+        description: 'Question JSON: {"question":"…","answers":["…"],"correctIndex":0,"verses":[1]}'
+        required: true
+        type: string
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      - name: Set quiz question
+        run: node scripts/set-bible-question.mjs "${{ inputs.book }}" "${{ inputs.chapter }}"
+        env:
+          QUESTION_JSON: ${{ inputs.question }}
