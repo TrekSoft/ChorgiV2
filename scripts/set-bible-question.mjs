@@ -42,7 +42,15 @@ await docRef.set({ chapters: { [chapter]: question } }, { merge: true })
 
 const snap = await docRef.get()
 const after = snap.exists ? (snap.data().chapters ?? {})[chapter] : undefined
-if (JSON.stringify(after) !== JSON.stringify(question)) {
+// Field-by-field comparison — Firestore does not preserve key order, so a
+// raw JSON string comparison would false-fail on a good write.
+const matches =
+  after &&
+  after.question === question.question &&
+  after.correctIndex === question.correctIndex &&
+  JSON.stringify(after.answers) === JSON.stringify(question.answers) &&
+  JSON.stringify(after.verses) === JSON.stringify(question.verses)
+if (!matches) {
   console.error(`Write failed: read-back for ${slug}.${chapter} is ${JSON.stringify(after)}`)
   process.exit(1)
 }
