@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   BIBLE_BOOKS,
   bibleRetryRemainingMs,
@@ -13,6 +13,54 @@ import {
   videoFor,
 } from './bible'
 import type { BibleReading } from '../types/firebase'
+import { setBibleContent } from './bibleContent'
+
+// bibleContent imports the Firestore handle; tests never start the sync,
+// and the real firebase module needs env config that tests don't have.
+vi.mock('./firebase', () => ({ db: {} }))
+
+// Bible content (questions, videos, verse counts) lives in Firestore now;
+// the lookups read the store in bibleContent.ts. Tests seed the store with
+// fixtures — the entries below mirror real content so the URL/id assertions
+// keep their meaning. The full-content integrity sweep runs against the
+// database in scripts/seed-bible-content.mjs --verify.
+const fixtureVideos: Record<string, string> = {
+  'genesis.3': 'https://www.youtube.com/embed/zgEOLQpkCCs?autoplay=1&rel=0',
+  '2-samuel.1': 'https://www.youtube.com/embed/LbIFvCayQ9A?autoplay=1&rel=0',
+  'exodus.1': 'https://www.youtube.com/embed/A8WK9D4XbSM?autoplay=1&rel=0',
+  'exodus.8': 'https://www.youtube.com/embed/wbURufSRgok?autoplay=1&rel=0',
+  'exodus.9': 'https://www.youtube.com/embed/PAbbTjyuKfs?autoplay=1&rel=0',
+  'exodus.10': 'https://www.youtube.com/embed/I3WnBX_rc6Y?autoplay=1&rel=0',
+  'exodus.11': 'https://www.youtube.com/embed/OTglMIKi_SE?autoplay=1&rel=0',
+}
+
+const fixtureVerseCounts: Record<string, number> = {
+  'genesis.1': 31,
+  'genesis.50': 26,
+  '2-samuel.24': 25,
+  'isaiah.66': 24,
+  'exodus.20': 26,
+  'exodus.40': 38,
+}
+
+const fixtureQuestions = {
+  genesis: {
+    '1': {
+      question: 'Fixture question?',
+      answers: ['Yes', 'No'],
+      correctIndex: 0,
+      verses: [1],
+    },
+  },
+}
+
+beforeEach(() => {
+  setBibleContent({
+    videos: fixtureVideos,
+    verseCounts: fixtureVerseCounts,
+    questions: fixtureQuestions,
+  })
+})
 
 const reading: BibleReading = {
   book: 'Genesis',
@@ -126,7 +174,7 @@ describe('questionFor', () => {
     expect(q?.answers[q.correctIndex]).toBeTruthy()
   })
 
-  it('returns null for books without a question file', () => {
+  it('returns null for books without questions', () => {
     expect(questionFor('Leviticus', 1)).toBeNull()
   })
 })
@@ -163,7 +211,7 @@ describe('verseCountFor', () => {
 })
 
 describe('Exodus content', () => {
-  it('has the playlist videos for chapters 1-11 and none yet past that', () => {
+  it('has videos for chapters 1-11 and none yet past that', () => {
     expect(videoFor('Exodus', 1)).toBe('https://www.youtube.com/embed/A8WK9D4XbSM?autoplay=1&rel=0')
     expect(videoFor('Exodus', 8)).toBe('https://www.youtube.com/embed/wbURufSRgok?autoplay=1&rel=0')
     expect(videoFor('Exodus', 9)).toBe('https://www.youtube.com/embed/PAbbTjyuKfs?autoplay=1&rel=0')
@@ -174,19 +222,13 @@ describe('Exodus content', () => {
 })
 
 describe('question answer verses', () => {
-  it('every question names at least one verse of its own chapter that contains the answer', () => {
-    for (const name of ['Genesis', '2 Samuel', 'Isaiah', 'Exodus']) {
-      const book = BIBLE_BOOKS.find((b) => b.name === name)!
-      for (let chapter = 1; chapter <= book.chapters; chapter++) {
-        const q = questionFor(name, chapter)
-        expect(q, `${name} ${chapter}`).not.toBeNull()
-        expect(q!.verses.length, `${name} ${chapter}`).toBeGreaterThan(0)
-        const count = verseCountFor(name, chapter)!
-        for (const verse of q!.verses) {
-          expect(verse, `${name} ${chapter}:${verse}`).toBeGreaterThanOrEqual(1)
-          expect(verse, `${name} ${chapter}:${verse}`).toBeLessThanOrEqual(count)
-        }
-      }
+  it('question verses fall inside their chapter', () => {
+    const q = questionFor('Genesis', 1)!
+    expect(q.verses.length).toBeGreaterThan(0)
+    const count = verseCountFor('Genesis', 1)!
+    for (const verse of q.verses) {
+      expect(verse).toBeGreaterThanOrEqual(1)
+      expect(verse).toBeLessThanOrEqual(count)
     }
   })
 })

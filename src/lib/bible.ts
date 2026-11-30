@@ -1,6 +1,8 @@
 import type { BibleReading } from '../types/firebase'
-import videoConfig from '../data/bibleVideos.json'
-import verseCountConfig from '../data/bibleVerseCounts.json'
+import { bibleQuestions, bibleVerseCounts, bibleVideos } from './bibleContent'
+import type { BibleQuestion } from './bibleContent'
+
+export type { BibleQuestion } from './bibleContent'
 
 // ── Books ───────────────────────────────────────────────────────────────────
 
@@ -105,41 +107,21 @@ export function nextChapter(book: string, chapter: number): ChapterRef | null {
 }
 
 // ── Quiz questions ──────────────────────────────────────────────────────────
-// One JSON file per book in src/data/bibleQuestions/<slug>.json, keyed by
-// chapter number as a string. Add new books by dropping in a new file.
-
-export interface BibleQuestion {
-  question: string
-  answers: string[]
-  correctIndex: number
-  /** Verses of the chapter that contain (at least part of) the correct answer. */
-  verses: number[]
-}
-
-const questionModules = import.meta.glob<{ default: Record<string, BibleQuestion> }>(
-  '../data/bibleQuestions/*.json',
-  { eager: true },
-)
-
-const questionsByBook: Record<string, Record<string, BibleQuestion>> = {}
-for (const [path, mod] of Object.entries(questionModules)) {
-  const slug = path.match(/bibleQuestions\/([^/]+)\.json$/)?.[1]
-  if (slug) questionsByBook[slug] = mod.default
-}
+// Questions live in Firestore (collection bibleQuestions, one document per
+// book slug, keyed by chapter number as a string) and sync live into the
+// store in bibleContent.ts — see that file for the layout.
 
 export function questionFor(book: string, chapter: number): BibleQuestion | null {
-  return questionsByBook[bibleSlug(book)]?.[String(chapter)] ?? null
+  return bibleQuestions.value[bibleSlug(book)]?.[String(chapter)] ?? null
 }
 
 // ── Chapter videos ──────────────────────────────────────────────────────────
-// bibleVideos.json maps "<slug>.<chapter>" (e.g. "2-samuel.1") to a YouTube
-// URL — a watch/share URL, a bare video id, or an embed URL. Chapters
-// without an entry simply skip the video step.
-
-const videos: Record<string, string> = videoConfig
+// The bibleContent/videos document maps "<slug>.<chapter>" (e.g.
+// "2-samuel.1") to a YouTube URL — a watch/share URL, a bare video id, or
+// an embed URL. Chapters without an entry simply skip the video step.
 
 export function videoFor(book: string, chapter: number): string | null {
-  return videos[`${bibleSlug(book)}.${chapter}`] ?? null
+  return bibleVideos.value[`${bibleSlug(book)}.${chapter}`] ?? null
 }
 
 /** Convert any supported YouTube URL into an autoplay embed URL. */
@@ -165,14 +147,12 @@ export function chapterVideoId(book: string, chapter: number): string | null {
 }
 
 // ── Verse counts ────────────────────────────────────────────────────────────
-// bibleVerseCounts.json maps "<slug>.<chapter>" to the chapter's verse
-// count, recorded for the books that have quiz questions.
-
-const verseCounts: Record<string, number> = verseCountConfig
+// The bibleContent/verseCounts document maps "<slug>.<chapter>" to the
+// chapter's verse count, recorded for the books that have quiz questions.
 
 /** How many verses the chapter has, or null when it isn't recorded. */
 export function verseCountFor(book: string, chapter: number): number | null {
-  return verseCounts[`${bibleSlug(book)}.${chapter}`] ?? null
+  return bibleVerseCounts.value[`${bibleSlug(book)}.${chapter}`] ?? null
 }
 
 // ── Reading plan state ──────────────────────────────────────────────────────
