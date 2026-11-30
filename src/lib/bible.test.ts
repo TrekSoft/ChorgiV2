@@ -143,7 +143,7 @@ describe('chapterVideoEmbedUrl', () => {
   })
 
   it('returns null for chapters past the end of a book\'s videos', () => {
-    expect(chapterVideoEmbedUrl('Isaiah', 10)).toBeNull()
+    expect(chapterVideoEmbedUrl('Isaiah', 11)).toBeNull()
   })
 })
 
@@ -199,6 +199,6 @@ describe('chapterVideoId', () => {
 
   it('returns null for chapters without a video', () => {
     expect(chapterVideoId('Leviticus', 1)).toBeNull()
-    expect(chapterVideoId('Isaiah', 10)).toBeNull()
+    expect(chapterVideoId('Isaiah', 11)).toBeNull()
   })
 })
