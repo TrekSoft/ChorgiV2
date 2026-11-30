@@ -26,13 +26,17 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
 
-      - name: Deploy Firestore rules
-        run: npx firebase deploy --only firestore:rules --project chorgi-aa4b9 --non-interactive
-        env:
-          GOOGLE_APPLICATION_CREDENTIALS: ${{ github.workspace }}/scripts/serviceAccountKey.json
-
       - name: Seed Bible content
         run: node scripts/seed-bible-content.mjs
 
       - name: Verify seeded content
         run: node scripts/seed-bible-content.mjs --verify
+
+      # Runs last: if the service account lacks the Firebase Rules
+      # permission, the seed above still lands and verifies — only this
+      # step fails, and the rules can then be published from the repo's
+      # firestore.rules file via the Firebase Console instead.
+      - name: Deploy Firestore rules
+        run: npx firebase deploy --only firestore:rules --project chorgi-aa4b9 --non-interactive
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ github.workspace }}/scripts/serviceAccountKey.json
