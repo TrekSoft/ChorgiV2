@@ -1,0 +1,38 @@
+name: Seed Bible content to Firestore
+
+# One-time migration: copy the Bible questions, chapter videos, and verse
+# counts from the local JSON files into Firestore, deploy the Firestore
+# rules that let the app read them, and verify what landed. Run manually
+# from the Actions tab (workflow_dispatch).
+
+on:
+  workflow_dispatch:
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      - name: Deploy Firestore rules
+        run: npx firebase deploy --only firestore:rules --project chorgi-aa4b9 --non-interactive
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ github.workspace }}/scripts/serviceAccountKey.json
+
+      - name: Seed Bible content
+        run: node scripts/seed-bible-content.mjs
+
+      - name: Verify seeded content
+        run: node scripts/seed-bible-content.mjs --verify

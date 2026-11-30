@@ -1,0 +1,48 @@
+name: Set Bible chapter video
+
+# Write one chapter's video into Firestore (bibleContent/videos) — the
+# database write path for the playlist wire-check automation, now that
+# the video config lives in the database instead of a local JSON file.
+# Run manually from the Actions tab, or dispatched by the automation:
+#   gh workflow run bible-video-set.yml -f key=exodus.12 -f url=https://www.youtube.com/embed/XXXX?autoplay=1&rel=0
+# Leave url empty to delete the entry. The job prints the entry back from
+# Firestore and fails if the read-back does not match.
+
+on:
+  workflow_dispatch:
+    inputs:
+      key:
+        description: 'Entry key, e.g. exodus.12'
+        required: true
+        type: string
+      url:
+        description: 'Full embed URL (leave empty to delete the entry)'
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      - name: Set chapter video
+        run: |
+          if [ -n "${{ inputs.url }}" ]; then
+            node scripts/set-bible-video.mjs "${{ inputs.key }}" "${{ inputs.url }}"
+          else
+            node scripts/set-bible-video.mjs --delete "${{ inputs.key }}"
+          fi
