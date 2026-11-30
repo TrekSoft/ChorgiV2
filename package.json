@@ -22,6 +22,7 @@
     "@tailwindcss/vite": "^4.0.0",
     "@types/canvas-confetti": "^1.9.0",
     "@vitejs/plugin-vue": "^5.2.0",
+    "firebase-admin": "^14.5.1",
     "firebase-tools": "^13.29.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.9.3",

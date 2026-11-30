@@ -23,6 +23,21 @@ service cloud.firestore {
         && get(myInvitePath()).data.familyId == familyId;
     }
 
+    // Bible chapter content (quiz questions, chapter videos, verse counts).
+    // Reference content only — no family data. Readable by anyone so the
+    // app can load it before sign-in and automations can read it back;
+    // writes happen only through the Admin SDK (the seed / set-video
+    // scripts), which bypasses these rules.
+    match /bibleContent/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /bibleQuestions/{book} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     match /userIndex/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create: if signedIn() && request.auth.uid == uid;
