@@ -26,6 +26,9 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
 
+      - name: Show service account identity
+        run: node -e "console.log('Service account:', JSON.parse(require('fs').readFileSync('scripts/serviceAccountKey.json','utf8')).client_email)"
+
       - name: Seed Bible content
         run: node scripts/seed-bible-content.mjs
 
