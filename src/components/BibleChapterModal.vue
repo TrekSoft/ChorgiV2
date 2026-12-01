@@ -210,16 +210,11 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <!-- video: largest 16:9 box above the button, bottom-aligned in its
-           region so any leftover space collects above the video and the
-           gap under the video always equals the margin below the button
-           (the button row pads 32px above and below itself). -->
+      <!-- video: full width, 16:9, vertically centered in the space
+           above the button. -->
       <template v-else-if="phase === 'video' && videoId">
-        <div class="flex-1 min-h-0 w-full flex items-end justify-center">
-          <div
-            class="relative"
-            :style="{ width: 'min(100%, calc((100dvh - 116px) * 16 / 9))', aspectRatio: '16 / 9' }"
-          >
+        <div class="flex-1 min-h-0 w-full flex items-center justify-center">
+          <div class="relative w-full aspect-video">
             <ChapterVideo :video-id="videoId" :fallback-url="embedUrl" @ended="finish" />
           </div>
         </div>
