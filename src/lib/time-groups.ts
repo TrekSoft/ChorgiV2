@@ -13,6 +13,8 @@ export interface TimeRangeGroup {
   label: string
   /** True when the current time falls inside the range (Anytime always is). */
   active: boolean
+  /** True once the range's start time has arrived; future ranges are read-only. */
+  started: boolean
   entries: AssignedEntry[]
   doneCount: number
   totalCount: number
@@ -59,6 +61,7 @@ export function groupAssignedByTimeRange(entries: AssignedEntry[], periods: Time
         end,
         label: timeRangeLabel(start, end),
         active: now >= starts && now <= ends,
+        started: now >= starts,
         entries: [],
         doneCount: 0,
         totalCount: 0,

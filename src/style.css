@@ -130,6 +130,22 @@
     @apply border-sky-200 text-sky-600 hover:bg-sky-50;
   }
 
+  /* Accordion header text (child page time ranges): the stone shades used
+     here aren't remapped by .dark, so pin the dark-mode grays explicitly —
+     dark gray title in light mode, light gray on dark surfaces. */
+  .accordion-title {
+    color: #44403c; /* stone-700 */
+  }
+  .dark .accordion-title {
+    color: #d6d3d1; /* stone-300 */
+  }
+  .accordion-tag {
+    color: #57534e; /* stone-600 */
+  }
+  .dark .accordion-tag {
+    color: #d6d3d1; /* stone-300 */
+  }
+
   /* Badge (status chips: one-off, late, weekly, claimable, bonus) */
   .badge {
     @apply text-xs font-bold uppercase tracking-wide px-2 py-0.5 rounded-full;

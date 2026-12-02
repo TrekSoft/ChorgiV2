@@ -322,6 +322,22 @@ watch(allAssignedDone, (done) => {
   if (done && completedThisSession) burst.value?.fire(CONFETTI_MODE.FIREWORKS)
 })
 
+// Confetti each time a time-range section becomes fully complete (the final
+// section is covered by the all-done fireworks above instead).
+const sectionDone = computed<Record<string, boolean>>(() => {
+  const map: Record<string, boolean> = {}
+  for (const g of assignedGroups.value) map[g.key] = g.totalCount > 0 && g.doneCount === g.totalCount
+  return map
+})
+watch(sectionDone, (next, prev) => {
+  if (!completedThisSession || !prev) return
+  for (const key of Object.keys(next)) {
+    if (next[key] && prev[key] === false && !allAssignedDone.value) {
+      burst.value?.fire(CONFETTI_MODE.CONFETTI)
+    }
+  }
+})
+
 // --- right pane: claimable tasks ---
 function claimDateStr(task: ClaimableItem): string {
   return claimKeyFor(task, now.value, weekStartsOn.value)
@@ -558,8 +574,8 @@ async function onTaskUnclaim(task: ClaimableItem) {
               class="w-full flex items-center gap-2 px-4 py-3 bg-amber-50 hover:bg-amber-100 transition-colors cursor-pointer"
               :aria-expanded="isGroupOpen(group)"
             >
-              <span class="font-bold text-stone-800">{{ group.label }}</span>
-              <span class="ml-auto shrink-0 bg-white border border-amber-200 text-stone-600 text-xs font-bold px-2.5 py-1 rounded-full">
+              <span class="font-bold accordion-title">{{ group.label }}</span>
+              <span class="ml-auto shrink-0 bg-white border border-amber-200 accordion-tag text-xs font-bold px-2.5 py-1 rounded-full">
                 {{ group.doneCount }} / {{ group.totalCount }} done
               </span>
               <Icon :icon="isGroupOpen(group) ? 'mdi:chevron-up' : 'mdi:chevron-down'" class="w-5 h-5 text-amber-700 shrink-0" />
@@ -578,6 +594,7 @@ async function onTaskUnclaim(task: ClaimableItem) {
                 :pending="isPending(entry.chore.id)"
                 :late="entry.late"
                 :overdue="entry.overdue"
+                :disabled="!group.started"
                 :oneoff="entry.chore.kind === CHORE_KIND.ONEOFF"
                 :bonus-cents="choreCardBonus(entry)"
                 :mystery-bonus="isJackpot(entry.chore) && !entry.completed"

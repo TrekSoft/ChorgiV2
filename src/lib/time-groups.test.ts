@@ -65,6 +65,17 @@ describe('groupAssignedByTimeRange', () => {
     expect(groups[0].totalCount).toBe(2)
   })
 
+  it('marks future ranges as not started, current and past ranges as started', () => {
+    const groups = groupAssignedByTimeRange(
+      [entry({ timePeriodId: 'morning' }), entry({ timePeriodId: 'bedtime' }), entry({})],
+      PERIODS,
+      MORNING,
+    )
+    expect(groups.find((g) => g.start === '07:00')?.started).toBe(true)
+    expect(groups.find((g) => g.start === '17:00')?.started).toBe(false)
+    expect(groups.find((g) => g.key === 'anytime')?.started).toBe(true)
+  })
+
   it('puts windowless chores in an always-active Anytime group, sorted last', () => {
     const groups = groupAssignedByTimeRange(
       [entry({}), entry({ timePeriodId: 'bedtime' })],
