@@ -63,7 +63,7 @@ export function occursOn(chore: Chore, dateOrString: Date | string): boolean {
  * period's current times win (so Settings edits propagate); otherwise the
  * stored timeWindow snapshot is used.
  */
-function effectiveTimeWindow(chore: Chore, periods: TimePeriod[]): TimeWindow | null | undefined {
+export function effectiveTimeWindow(chore: Chore, periods: TimePeriod[]): TimeWindow | null | undefined {
   if (chore.timePeriodId) {
     const period = periods.find((p) => p.id === chore.timePeriodId)
     if (period) return { start: period.start, end: period.end }

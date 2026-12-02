@@ -3,7 +3,8 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { format } from 'date-fns'
 import { Icon } from '@iconify/vue'
-import { occursOn, deadlineFor, startsAt } from '../lib/recurrence'
+import { occursOn, deadlineFor } from '../lib/recurrence'
+import { groupAssignedByTimeRange, type TimeRangeGroup } from '../lib/time-groups'
 import { timePeriods } from '../composables/useTimePeriods'
 import { CHORE_KIND, CARD_VARIANT, CONFETTI_MODE, FORM_KIND, NOW_TICK_INTERVAL_MS, OFFLINE_MESSAGE, PARENT_ASSIGNEE_PREFIX, TOAST_DURATION_MS, WEEK_START_SUNDAY, BIBLE_RETRY_COOLDOWN_MS, type ConfettiMode, type FormKind } from '../lib/constants'
 import { DATE_FORMAT, formatCents } from '../lib/format'
@@ -239,8 +240,6 @@ const assigned = computed(() => {
     if (chore.active === false) continue
     if (!(chore.assigneeIds || []).includes(child.value.id)) continue
     if (!occursOn(chore, now.value)) continue
-    const start = startsAt(chore, now.value, timePeriods.value)
-    if (start && now.value < start) continue
     const completion = completions.value[completionIdFor(chore, child.value.id, now.value, weekStartsOn.value)]
     // No-deadline one-offs: hide if completed on a previous day
     if (chore.noDeadline && chore.kind === CHORE_KIND.ONEOFF && completion) {
@@ -266,6 +265,19 @@ const assigned = computed(() => {
   // Keep the initial order stable; new chores (not in snapshot) go to the end
   return list.sort((a, b) => orderIndex(a.chore.id) - orderIndex(b.chore.id))
 })
+
+// --- assigned chores grouped into one accordion per time range ---
+const assignedGroups = computed(() => groupAssignedByTimeRange(assigned.value, timePeriods.value, now.value))
+
+// Accordion open state: ranges we're currently in open by default, the rest
+// stay closed; a manual tap overrides the default for that range.
+const groupOpenOverrides = ref<Record<string, boolean>>({})
+function isGroupOpen(group: TimeRangeGroup) {
+  return groupOpenOverrides.value[group.key] ?? group.active
+}
+function toggleGroup(group: TimeRangeGroup) {
+  groupOpenOverrides.value = { ...groupOpenOverrides.value, [group.key]: !isGroupOpen(group) }
+}
 
 let completedThisSession = false
 
@@ -535,29 +547,49 @@ async function onTaskUnclaim(task: ClaimableItem) {
             title="No chores right now"
             subtitle="Enable Parent mode and go to Schedule to add chores."
           />
-          <ChoreCard
-            v-for="entry in assigned"
-            :key="entry.chore.id"
-            :name="entry.chore.name"
-            :icon-name="entry.chore.iconName"
-            :photo-url="entry.chore.photoURL"
-            :video-url="entry.chore.videoURL"
-            :video-thumb-url="entry.chore.videoThumbURL"
-            :deadline="entry.deadline"
-            :completed="entry.completed"
-            :pending="isPending(entry.chore.id)"
-            :late="entry.late"
-            :overdue="entry.overdue"
-            :oneoff="entry.chore.kind === CHORE_KIND.ONEOFF"
-            :bonus-cents="choreCardBonus(entry)"
-            :mystery-bonus="isJackpot(entry.chore) && !entry.completed"
-            :variant="CARD_VARIANT.CHORE"
-            :editable="isAdminMode"
-            @toggle="toggleChore(entry)"
-            @edit="openChoreEdit(entry.chore)"
-            @photo-click="lightboxSrc = entry.chore.photoURL || null"
-            @video-click="lightboxVideoSrc = entry.chore.videoURL || null"
-          />
+          <div
+            v-for="group in assignedGroups"
+            :key="group.key"
+            class="rounded-2xl border-2 border-amber-200 bg-white overflow-hidden"
+          >
+            <button
+              type="button"
+              @click="toggleGroup(group)"
+              class="w-full flex items-center gap-2 px-4 py-3 bg-amber-50 hover:bg-amber-100 transition-colors cursor-pointer"
+              :aria-expanded="isGroupOpen(group)"
+            >
+              <span class="font-bold text-stone-800">{{ group.label }}</span>
+              <span class="ml-auto shrink-0 bg-white border border-amber-200 text-stone-600 text-xs font-bold px-2.5 py-1 rounded-full">
+                {{ group.doneCount }} / {{ group.totalCount }} done
+              </span>
+              <Icon :icon="isGroupOpen(group) ? 'mdi:chevron-up' : 'mdi:chevron-down'" class="w-5 h-5 text-amber-700 shrink-0" />
+            </button>
+            <div v-if="isGroupOpen(group)" class="flex flex-col gap-3 p-3">
+              <ChoreCard
+                v-for="entry in group.entries"
+                :key="entry.chore.id"
+                :name="entry.chore.name"
+                :icon-name="entry.chore.iconName"
+                :photo-url="entry.chore.photoURL"
+                :video-url="entry.chore.videoURL"
+                :video-thumb-url="entry.chore.videoThumbURL"
+                :deadline="entry.deadline"
+                :completed="entry.completed"
+                :pending="isPending(entry.chore.id)"
+                :late="entry.late"
+                :overdue="entry.overdue"
+                :oneoff="entry.chore.kind === CHORE_KIND.ONEOFF"
+                :bonus-cents="choreCardBonus(entry)"
+                :mystery-bonus="isJackpot(entry.chore) && !entry.completed"
+                :variant="CARD_VARIANT.CHORE"
+                :editable="isAdminMode"
+                @toggle="toggleChore(entry)"
+                @edit="openChoreEdit(entry.chore)"
+                @photo-click="lightboxSrc = entry.chore.photoURL || null"
+                @video-click="lightboxVideoSrc = entry.chore.videoURL || null"
+              />
+            </div>
+          </div>
         </section>
 
         <!-- right: claimable tasks -->
