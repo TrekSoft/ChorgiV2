@@ -296,11 +296,14 @@ async function toggleChore(entry: AssignedEntry) {
     await withPending(entry.chore.id, () => uncompleteChore(entry.chore, childId, now.value, weekStartsOn.value), () => {})
   } else {
     const childId = child.value.id
+    // Set before the write, not in the celebrate callback: Firestore's local
+    // snapshot flips the section to done before the write ack lands, and the
+    // section/all-done watchers check this flag when that snapshot arrives.
+    completedThisSession = true
     await withPending(
       entry.chore.id,
       () => completeChore(entry.chore, childId, now.value, weekStartsOn.value),
       () => {
-        completedThisSession = true
         if (entry.chore.bonusCents || isJackpot(entry.chore)) {
           celebrateBonus(
             entry.chore,
