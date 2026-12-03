@@ -318,15 +318,9 @@ async function toggleChore(entry: AssignedEntry) {
   }
 }
 
-const allAssignedDone = computed(
-  () => assigned.value.length > 0 && assigned.value.every((e) => e.completed),
-)
-watch(allAssignedDone, (done) => {
-  if (done && completedThisSession) burst.value?.fire(CONFETTI_MODE.FIREWORKS)
-})
-
-// Confetti each time a time-range section becomes fully complete — including
-// the last one, where the all-done fireworks above fire as well.
+// The full fireworks celebration plays each time a time-range section
+// becomes fully complete — every section gets the same celebration,
+// including the last one (there is no separate all-done celebration).
 const sectionDone = computed<Record<string, boolean>>(() => {
   const map: Record<string, boolean> = {}
   for (const g of assignedGroups.value) map[g.key] = g.totalCount > 0 && g.doneCount === g.totalCount
@@ -336,7 +330,7 @@ watch(sectionDone, (next, prev) => {
   if (!completedThisSession || !prev) return
   for (const key of Object.keys(next)) {
     if (next[key] && prev[key] === false) {
-      burst.value?.fire(CONFETTI_MODE.CONFETTI)
+      burst.value?.fire(CONFETTI_MODE.FIREWORKS)
     }
   }
 })
