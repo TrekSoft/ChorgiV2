@@ -325,8 +325,8 @@ watch(allAssignedDone, (done) => {
   if (done && completedThisSession) burst.value?.fire(CONFETTI_MODE.FIREWORKS)
 })
 
-// Confetti each time a time-range section becomes fully complete (the final
-// section is covered by the all-done fireworks above instead).
+// Confetti each time a time-range section becomes fully complete — including
+// the last one, where the all-done fireworks above fire as well.
 const sectionDone = computed<Record<string, boolean>>(() => {
   const map: Record<string, boolean> = {}
   for (const g of assignedGroups.value) map[g.key] = g.totalCount > 0 && g.doneCount === g.totalCount
@@ -335,7 +335,7 @@ const sectionDone = computed<Record<string, boolean>>(() => {
 watch(sectionDone, (next, prev) => {
   if (!completedThisSession || !prev) return
   for (const key of Object.keys(next)) {
-    if (next[key] && prev[key] === false && !allAssignedDone.value) {
+    if (next[key] && prev[key] === false) {
       burst.value?.fire(CONFETTI_MODE.CONFETTI)
     }
   }
