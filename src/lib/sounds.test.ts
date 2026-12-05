@@ -5,6 +5,7 @@ import {
   CELEBRATION_SONGS,
   COMPLETION_SOUNDS,
   celebrationSoundForWeekday,
+  celebrationAudioUrl,
   completionSoundForWeekday,
   songDuration,
   stepsDuration,
@@ -35,6 +36,14 @@ describe('sound variants', () => {
 
     expect(new Set(completionByDay).size).toBe(7)
     expect(new Set(celebrationByDay).size).toBe(7)
+  })
+
+  it('maps every weekday to a distinct recorded celebration fanfare', () => {
+    const urls = Array.from({ length: 7 }, (_, day) => celebrationAudioUrl(day))
+    expect(new Set(urls).size).toBe(7)
+    for (const url of urls) expect(url).toMatch(/sounds\/celebration-[a-z]+\.mp3$/)
+    expect(urls[0]).toContain('sunday')
+    expect(urls[6]).toContain('saturday')
   })
 
   it('keeps the Happy Birthday accompaniment in step with the melody', () => {

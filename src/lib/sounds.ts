@@ -358,9 +358,47 @@ export function celebrationSoundForWeekday(weekday: number): () => void {
   return CELEBRATION_SOUNDS[weekday]
 }
 
-/** All-chores-done celebration song; each weekday has a fixed ~5s tune. */
+const WEEKDAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
+
+/**
+ * Recorded celebration fanfares (generated with ElevenLabs Music, Dec 2026),
+ * one per weekday — index 0 is Sunday, matching Date.getDay(). Assigned in
+ * the order they were presented: kids' choir, royal herald, mariachi, gospel
+ * choir, barbershop, marching band, pop star.
+ */
+export function celebrationAudioUrl(weekday: number): string {
+  return `${import.meta.env.BASE_URL}sounds/celebration-${WEEKDAY_NAMES[weekday]}.mp3`
+}
+
+const celebrationAudioCache = new Map<number, HTMLAudioElement>()
+
+/**
+ * Play the weekday's recorded fanfare. Returns false when audio playback is
+ * unavailable; when the browser blocks or fails the play, the synthesized
+ * tune for that weekday plays instead, so a celebration is never silent.
+ */
+function playCelebrationAudio(weekday: number): boolean {
+  if (typeof Audio === 'undefined') return false
+  try {
+    let audio = celebrationAudioCache.get(weekday)
+    if (!audio) {
+      audio = new Audio(celebrationAudioUrl(weekday))
+      celebrationAudioCache.set(weekday, audio)
+    }
+    audio.currentTime = 0
+    const played = audio.play()
+    if (played) played.catch(() => celebrationSoundForWeekday(weekday)())
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Section-completion celebration: the weekday's recorded fanfare, with the
+ *  synthesized ~5s tune as fallback when the recording can't play. */
 export function playCelebration(date: Date = new Date()): void {
-  celebrationSoundForWeekday(date.getDay())()
+  const weekday = date.getDay()
+  if (!playCelebrationAudio(weekday)) celebrationSoundForWeekday(weekday)()
 }
 
 /** Happy Birthday in 3/4 time, starting on a one-beat pickup. */
