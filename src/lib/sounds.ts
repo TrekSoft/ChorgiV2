@@ -362,32 +362,36 @@ const WEEKDAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', '
 
 /**
  * Recorded celebration fanfares (generated with ElevenLabs Music, Dec 2026),
- * one per weekday — index 0 is Sunday, matching Date.getDay(). Assigned in
- * the order they were presented: kids' choir, royal herald, mariachi, gospel
- * choir, barbershop, marching band, pop star.
+ * one per weekday — index 0 is Sunday, matching Date.getDay(). Regular set:
+ * kids' choir, royal herald, mariachi, gospel choir, barbershop, marching
+ * band, pop star. In December the Christmas set plays instead: kids' choir,
+ * royal herald, mariachi, African harmony, sleigh ride, marching band,
+ * handbells — the gentler takes Sarah would approve of.
  */
-export function celebrationAudioUrl(weekday: number): string {
-  return `${import.meta.env.BASE_URL}sounds/celebration-${WEEKDAY_NAMES[weekday]}.mp3`
+export function celebrationAudioUrl(weekday: number, date: Date = new Date()): string {
+  const folder = date.getMonth() === 11 ? 'sounds/christmas/' : 'sounds/'
+  return `${import.meta.env.BASE_URL}${folder}celebration-${WEEKDAY_NAMES[weekday]}.mp3`
 }
 
 /** Recorded songs sit about a third quieter than full volume (David, 2026-12-05). */
 const RECORDED_SONG_VOLUME = 0.67
 
-const celebrationAudioCache = new Map<number, HTMLAudioElement>()
+const celebrationAudioCache = new Map<string, HTMLAudioElement>()
 
 /**
  * Play the weekday's recorded fanfare. Returns false when audio playback is
  * unavailable; when the browser blocks or fails the play, the synthesized
  * tune for that weekday plays instead, so a celebration is never silent.
  */
-function playCelebrationAudio(weekday: number): boolean {
+function playCelebrationAudio(weekday: number, date: Date): boolean {
   if (typeof Audio === 'undefined') return false
   try {
-    let audio = celebrationAudioCache.get(weekday)
+    const url = celebrationAudioUrl(weekday, date)
+    let audio = celebrationAudioCache.get(url)
     if (!audio) {
-      audio = new Audio(celebrationAudioUrl(weekday))
+      audio = new Audio(url)
       audio.volume = RECORDED_SONG_VOLUME
-      celebrationAudioCache.set(weekday, audio)
+      celebrationAudioCache.set(url, audio)
     }
     audio.currentTime = 0
     const played = audio.play()
@@ -402,7 +406,7 @@ function playCelebrationAudio(weekday: number): boolean {
  *  synthesized ~5s tune as fallback when the recording can't play. */
 export function playCelebration(date: Date = new Date()): void {
   const weekday = date.getDay()
-  if (!playCelebrationAudio(weekday)) celebrationSoundForWeekday(weekday)()
+  if (!playCelebrationAudio(weekday, date)) celebrationSoundForWeekday(weekday)()
 }
 
 /** Happy Birthday in 3/4 time, starting on a one-beat pickup. */
