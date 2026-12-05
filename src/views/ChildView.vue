@@ -289,8 +289,9 @@ function groupIcon(group: TimeRangeGroup): string {
   return 'mdi:weather-night'
 }
 
-// The section we're currently in is highlighted green (Anytime is always
-// "current", so it keeps the normal styling).
+// The section we're currently in is highlighted in the app's selected
+// amber (deeper fill + border, like a selected pill; green already means
+// completed here). Anytime is always "current", so it keeps normal styling.
 function groupIsHighlighted(group: TimeRangeGroup): boolean {
   return group.active && group.key !== 'anytime'
 }
@@ -580,16 +581,16 @@ async function onTaskUnclaim(task: ClaimableItem) {
             v-for="group in assignedGroups"
             :key="group.key"
             class="rounded-2xl border-2 bg-white overflow-hidden"
-            :class="groupIsHighlighted(group) ? 'border-green-300' : 'border-amber-200'"
+            :class="groupIsHighlighted(group) ? 'border-amber-500' : 'border-amber-200'"
           >
             <button
               type="button"
               @click="toggleGroup(group)"
               class="w-full flex items-center gap-2 px-4 py-3 transition-colors cursor-pointer"
-              :class="groupIsHighlighted(group) ? 'accordion-active' : 'bg-amber-50 hover:bg-amber-100'"
+              :class="groupIsHighlighted(group) ? 'bg-amber-100 hover:bg-amber-200' : 'bg-amber-50 hover:bg-amber-100'"
               :aria-expanded="isGroupOpen(group)"
             >
-              <Icon :icon="groupIcon(group)" class="w-7 h-7 shrink-0" :class="groupIsHighlighted(group) ? 'group-icon-active' : 'group-icon'" />
+              <Icon :icon="groupIcon(group)" class="w-7 h-7 shrink-0" :class="groupIsHighlighted(group) ? 'text-amber-700' : 'group-icon'" />
               <span class="flex flex-col items-start min-w-0">
                 <span class="text-lg font-extrabold accordion-title leading-tight">{{ group.name ?? group.label }}</span>
                 <span v-if="group.name" class="text-xs accordion-tag">{{ group.label }}</span>
