@@ -370,6 +370,9 @@ export function celebrationAudioUrl(weekday: number): string {
   return `${import.meta.env.BASE_URL}sounds/celebration-${WEEKDAY_NAMES[weekday]}.mp3`
 }
 
+/** Recorded songs sit about a third quieter than full volume (David, 2026-12-05). */
+const RECORDED_SONG_VOLUME = 0.67
+
 const celebrationAudioCache = new Map<number, HTMLAudioElement>()
 
 /**
@@ -383,6 +386,7 @@ function playCelebrationAudio(weekday: number): boolean {
     let audio = celebrationAudioCache.get(weekday)
     if (!audio) {
       audio = new Audio(celebrationAudioUrl(weekday))
+      audio.volume = RECORDED_SONG_VOLUME
       celebrationAudioCache.set(weekday, audio)
     }
     audio.currentTime = 0
@@ -417,12 +421,48 @@ export const HAPPY_BIRTHDAY_SONG: Song = {
 
 let birthdaySongEndsAt = 0
 
-/** Plays Happy Birthday unless it is already playing, so rapid completions don't stack. */
-export function playBirthdaySong(): void {
+/** Plays the synthesized Happy Birthday unless it is already playing, so rapid completions don't stack. */
+function playSynthBirthdaySong(): void {
   const ac = getCtx()
   if (!ac || ac.currentTime < birthdaySongEndsAt) return
   birthdaySongEndsAt = ac.currentTime + songDuration(HAPPY_BIRTHDAY_SONG)
   playSong(HAPPY_BIRTHDAY_SONG)
+}
+
+/** Recorded birthday song (generated with ElevenLabs Music, Dec 2026) — an original jingle, not the traditional melody. */
+export function birthdayAudioUrl(): string {
+  return `${import.meta.env.BASE_URL}sounds/birthday.mp3`
+}
+
+let birthdayAudio: HTMLAudioElement | null = null
+
+/**
+ * Play the recorded birthday song. Returns false when audio playback is
+ * unavailable; when the browser blocks or fails the play, the synthesized
+ * Happy Birthday plays instead. A song already playing is left alone, so
+ * rapid completions don't stack.
+ */
+function playBirthdayAudio(): boolean {
+  if (typeof Audio === 'undefined') return false
+  try {
+    if (!birthdayAudio) {
+      birthdayAudio = new Audio(birthdayAudioUrl())
+      birthdayAudio.volume = RECORDED_SONG_VOLUME
+    }
+    if (!birthdayAudio.paused && !birthdayAudio.ended) return true
+    birthdayAudio.currentTime = 0
+    const played = birthdayAudio.play()
+    if (played) played.catch(() => playSynthBirthdaySong())
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Birthday celebration: the recorded birthday song, with the synthesized
+ *  Happy Birthday as fallback when the recording can't play. */
+export function playBirthdaySong(): void {
+  if (!playBirthdayAudio()) playSynthBirthdaySong()
 }
 
 export function playBalloons(): void {

@@ -6,6 +6,7 @@ import {
   COMPLETION_SOUNDS,
   celebrationSoundForWeekday,
   celebrationAudioUrl,
+  birthdayAudioUrl,
   completionSoundForWeekday,
   songDuration,
   stepsDuration,
@@ -44,6 +45,10 @@ describe('sound variants', () => {
     for (const url of urls) expect(url).toMatch(/sounds\/celebration-[a-z]+\.mp3$/)
     expect(urls[0]).toContain('sunday')
     expect(urls[6]).toContain('saturday')
+  })
+
+  it('points the birthday song at the recorded birthday asset', () => {
+    expect(birthdayAudioUrl()).toMatch(/sounds\/birthday\.mp3$/)
   })
 
   it('keeps the Happy Birthday accompaniment in step with the melody', () => {
