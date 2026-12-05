@@ -373,9 +373,6 @@ export function celebrationAudioUrl(weekday: number, date: Date = new Date()): s
   return `${import.meta.env.BASE_URL}${folder}celebration-${WEEKDAY_NAMES[weekday]}.mp3`
 }
 
-/** Recorded songs sit about a third quieter than full volume (David, 2026-12-05). */
-const RECORDED_SONG_VOLUME = 0.67
-
 const celebrationAudioCache = new Map<string, HTMLAudioElement>()
 
 /**
@@ -390,7 +387,6 @@ function playCelebrationAudio(weekday: number, date: Date): boolean {
     let audio = celebrationAudioCache.get(url)
     if (!audio) {
       audio = new Audio(url)
-      audio.volume = RECORDED_SONG_VOLUME
       celebrationAudioCache.set(url, audio)
     }
     audio.currentTime = 0
@@ -451,7 +447,6 @@ function playBirthdayAudio(): boolean {
   try {
     if (!birthdayAudio) {
       birthdayAudio = new Audio(birthdayAudioUrl())
-      birthdayAudio.volume = RECORDED_SONG_VOLUME
     }
     if (!birthdayAudio.paused && !birthdayAudio.ended) return true
     birthdayAudio.currentTime = 0
