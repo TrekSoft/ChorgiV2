@@ -11,6 +11,12 @@ export interface TimeRangeGroup {
   end: string | null
   /** Header label, e.g. '7:00 AM – 12:00 PM', 'From 7:00 AM', 'By 9:00 PM', 'Anytime'. */
   label: string
+  /**
+   * The linked time period's name (e.g. 'Morning') when every entry in the
+   * group comes from that same period; null when the group mixes sources or
+   * no entry is period-linked, so the header falls back to the time range.
+   */
+  name: string | null
   /** True when the current time falls inside the range (Anytime always is). */
   active: boolean
   /** True once the range's start time has arrived; future ranges are read-only. */
@@ -46,6 +52,7 @@ function atTime(day: Date, hhmm: string, endOfMinute: boolean): Date {
  */
 export function groupAssignedByTimeRange(entries: AssignedEntry[], periods: TimePeriod[], now: Date): TimeRangeGroup[] {
   const byKey = new Map<string, TimeRangeGroup>()
+  const namesByKey = new Map<string, Set<string | null>>()
   for (const entry of entries) {
     const window = effectiveTimeWindow(entry.chore, periods)
     const start = window?.start || null
@@ -60,6 +67,7 @@ export function groupAssignedByTimeRange(entries: AssignedEntry[], periods: Time
         start,
         end,
         label: timeRangeLabel(start, end),
+        name: null,
         active: now >= starts && now <= ends,
         started: now >= starts,
         entries: [],
@@ -67,10 +75,17 @@ export function groupAssignedByTimeRange(entries: AssignedEntry[], periods: Time
         totalCount: 0,
       }
       byKey.set(key, group)
+      namesByKey.set(key, new Set())
     }
+    const period = entry.chore.timePeriodId ? periods.find((p) => p.id === entry.chore.timePeriodId) : undefined
+    namesByKey.get(key)!.add(period?.label ?? null)
     group.entries.push(entry)
     group.totalCount += 1
     if (entry.completed) group.doneCount += 1
+  }
+  for (const group of byKey.values()) {
+    const names = namesByKey.get(group.key)!
+    group.name = names.size === 1 ? [...names][0] : null
   }
   return [...byKey.values()].sort((a, b) => {
     if (a.key === 'anytime') return 1

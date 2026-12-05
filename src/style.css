@@ -146,6 +146,36 @@
     color: #d6d3d1; /* stone-300 */
   }
 
+  /* Active accordion header: green highlight for the section we're in.
+     The .dark green shades in the palette remap are too dark for a hover
+     step, so pin both states explicitly. */
+  .accordion-active {
+    background-color: #dcfce7; /* green-100 */
+  }
+  .accordion-active:hover {
+    background-color: #bbf7d0; /* green-200 */
+  }
+  .dark .accordion-active {
+    background-color: #0f3d23;
+  }
+  .dark .accordion-active:hover {
+    background-color: #14532d; /* green-900 */
+  }
+
+  /* Section header sun/moon icon */
+  .group-icon {
+    color: #d97706; /* amber-600 */
+  }
+  .dark .group-icon {
+    color: #fbbf24; /* amber-400 */
+  }
+  .group-icon-active {
+    color: #16a34a; /* green-600 */
+  }
+  .dark .group-icon-active {
+    color: #4ade80; /* green-400 */
+  }
+
   /* Badge (status chips: one-off, late, weekly, claimable, bonus) */
   .badge {
     @apply text-xs font-bold uppercase tracking-wide px-2 py-0.5 rounded-full;

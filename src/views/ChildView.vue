@@ -279,6 +279,22 @@ function toggleGroup(group: TimeRangeGroup) {
   groupOpenOverrides.value = { ...groupOpenOverrides.value, [group.key]: !isGroupOpen(group) }
 }
 
+// Sun/moon-style icon for a section header, by the time of day its range
+// covers — a quick visual cue so the sections don't all look the same.
+function groupIcon(group: TimeRangeGroup): string {
+  if (group.key === 'anytime') return 'mdi:clock-outline'
+  const hour = Number((group.start ?? group.end ?? '12:00').split(':')[0])
+  if (hour >= 5 && hour < 12) return 'mdi:weather-sunny'
+  if (hour >= 12 && hour < 17) return 'mdi:weather-partly-cloudy'
+  return 'mdi:weather-night'
+}
+
+// The section we're currently in is highlighted green (Anytime is always
+// "current", so it keeps the normal styling).
+function groupIsHighlighted(group: TimeRangeGroup): boolean {
+  return group.active && group.key !== 'anytime'
+}
+
 let completedThisSession = false
 
 async function toggleChore(entry: AssignedEntry) {
@@ -563,15 +579,21 @@ async function onTaskUnclaim(task: ClaimableItem) {
           <div
             v-for="group in assignedGroups"
             :key="group.key"
-            class="rounded-2xl border-2 border-amber-200 bg-white overflow-hidden"
+            class="rounded-2xl border-2 bg-white overflow-hidden"
+            :class="groupIsHighlighted(group) ? 'border-green-300' : 'border-amber-200'"
           >
             <button
               type="button"
               @click="toggleGroup(group)"
-              class="w-full flex items-center gap-2 px-4 py-3 bg-amber-50 hover:bg-amber-100 transition-colors cursor-pointer"
+              class="w-full flex items-center gap-2 px-4 py-3 transition-colors cursor-pointer"
+              :class="groupIsHighlighted(group) ? 'accordion-active' : 'bg-amber-50 hover:bg-amber-100'"
               :aria-expanded="isGroupOpen(group)"
             >
-              <span class="font-bold accordion-title">{{ group.label }}</span>
+              <Icon :icon="groupIcon(group)" class="w-7 h-7 shrink-0" :class="groupIsHighlighted(group) ? 'group-icon-active' : 'group-icon'" />
+              <span class="flex flex-col items-start min-w-0">
+                <span class="text-lg font-extrabold accordion-title leading-tight">{{ group.name ?? group.label }}</span>
+                <span v-if="group.name" class="text-xs accordion-tag">{{ group.label }}</span>
+              </span>
               <span class="ml-auto shrink-0 bg-white border border-amber-200 accordion-tag text-xs font-bold px-2.5 py-1 rounded-full">
                 {{ group.doneCount }} / {{ group.totalCount }} done
               </span>

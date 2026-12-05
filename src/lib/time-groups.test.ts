@@ -88,6 +88,31 @@ describe('groupAssignedByTimeRange', () => {
     expect(groups[1].active).toBe(true)
   })
 
+  it('names a group after its period when every entry is linked to it', () => {
+    const groups = groupAssignedByTimeRange(
+      [entry({ timePeriodId: 'morning' }), entry({ timePeriodId: 'morning' }), entry({ timePeriodId: 'bedtime' })],
+      PERIODS,
+      MORNING,
+    )
+    expect(groups.find((g) => g.start === '07:00')?.name).toBe('Morning')
+    expect(groups.find((g) => g.start === '17:00')?.name).toBe('Bedtime')
+  })
+
+  it('leaves the name null when a group mixes period-linked and stored-window entries', () => {
+    const groups = groupAssignedByTimeRange(
+      [entry({ timeWindow: { start: '07:00', end: '12:00' } }), entry({ timePeriodId: 'morning' })],
+      PERIODS,
+      MORNING,
+    )
+    expect(groups).toHaveLength(1)
+    expect(groups[0].name).toBeNull()
+  })
+
+  it('leaves the Anytime group unnamed', () => {
+    const groups = groupAssignedByTimeRange([entry({})], PERIODS, MORNING)
+    expect(groups[0].name).toBeNull()
+  })
+
   it('orders timed groups by start time', () => {
     const groups = groupAssignedByTimeRange(
       [entry({ timePeriodId: 'bedtime' }), entry({ timePeriodId: 'morning' })],
