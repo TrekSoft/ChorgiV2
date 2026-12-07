@@ -31,14 +31,28 @@ export function clearConnectionError(): void {
   connectionError.value = false
 }
 
+const FAMILY_READY_TIMEOUT_MS = 10_000
+
 export function waitForFamilyReady(): Promise<void> {
   if (!familyLoading.value) return Promise.resolve()
   return new Promise((resolve) => {
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      unwatch()
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      // Firestore never answered — surface the connection-error screen
+      // instead of leaving the app stuck on a blank page forever.
+      connectionError.value = true
+      familyLoading.value = false
+      finish()
+    }, FAMILY_READY_TIMEOUT_MS)
     const unwatch = watch(familyLoading, (loading) => {
-      if (!loading) {
-        unwatch()
-        resolve()
-      }
+      if (!loading) finish()
     })
   })
 }

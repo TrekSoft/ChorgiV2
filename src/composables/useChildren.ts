@@ -30,10 +30,17 @@ watch(
     }
     childrenLoading.value = true
     const q = query(collection(db, 'families', id, 'children'), orderBy('birthdate', 'asc')).withConverter(childConverter)
-    unsubscribe = onSnapshot(q, (snap) => {
-      children.value = snap.docs.map((d) => d.data())
-      childrenLoading.value = false
-    })
+    unsubscribe = onSnapshot(
+      q,
+      (snap) => {
+        children.value = snap.docs.map((d) => d.data())
+        childrenLoading.value = false
+      },
+      (err) => {
+        console.error('Children snapshot error', err)
+        childrenLoading.value = false
+      },
+    )
   },
   { immediate: true },
 )

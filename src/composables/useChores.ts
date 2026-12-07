@@ -28,6 +28,10 @@ watch(
         chores.value = snap.docs.map((d) => d.data())
         choresLoading.value = false
       },
+      (err) => {
+        console.error('Chores snapshot error', err)
+        choresLoading.value = false
+      },
     )
   },
   { immediate: true },

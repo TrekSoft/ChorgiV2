@@ -1,6 +1,11 @@
 import { initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
-import { getFirestore } from 'firebase/firestore'
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore'
 import { getStorage } from 'firebase/storage'
 
 const firebaseConfig = {
@@ -14,5 +19,22 @@ const firebaseConfig = {
 
 export const firebaseApp = initializeApp(firebaseConfig)
 export const auth = getAuth(firebaseApp)
-export const db = getFirestore(firebaseApp)
+
+// Persistent local cache: repeat opens render from on-device data instead of
+// waiting on the network for every document. The multiple-tab manager keeps
+// it safe when the shared family tablet has Chorgi open in more than one tab.
+function createDb() {
+  try {
+    return initializeFirestore(firebaseApp, {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    })
+  } catch {
+    // Already initialized (e.g. hot reload re-running this module) — reuse it.
+    return getFirestore(firebaseApp)
+  }
+}
+
+export const db = createDb()
 export const storage = getStorage(firebaseApp)

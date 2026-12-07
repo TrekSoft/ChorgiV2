@@ -39,6 +39,10 @@ watch(
           .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
         tasksLoading.value = false
       },
+      (err) => {
+        console.error('Tasks snapshot error', err)
+        tasksLoading.value = false
+      },
     )
   },
   { immediate: true },

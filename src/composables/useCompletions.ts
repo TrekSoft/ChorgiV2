@@ -64,6 +64,11 @@ watch(
         completionsLoaded = true
         maybeDone()
       },
+      (err) => {
+        console.error('Completions snapshot error', err)
+        completionsLoaded = true
+        maybeDone()
+      },
     )
     unsubscribeClaims = onSnapshot(
       collection(db, 'families', id, 'claims').withConverter(claimConverter),
@@ -81,6 +86,11 @@ watch(
           map[d.id] = d.data()
         })
         claims.value = map
+        claimsLoaded = true
+        maybeDone()
+      },
+      (err) => {
+        console.error('Claims snapshot error', err)
         claimsLoaded = true
         maybeDone()
       },

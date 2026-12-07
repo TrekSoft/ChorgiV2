@@ -41,6 +41,10 @@ watch(
         rooms.value = snap.docs.map((d) => d.data())
         roomsLoading.value = false
       },
+      (err) => {
+        console.error('Rooms snapshot error', err)
+        roomsLoading.value = false
+      },
     )
     unsubscribeDays = onSnapshot(
       collection(db, 'families', id, 'cleaningDays').withConverter(cleaningDayConverter),
@@ -50,6 +54,9 @@ watch(
           map[d.id] = d.data()
         })
         cleaningDays.value = map
+      },
+      (err) => {
+        console.error('Cleaning days snapshot error', err)
       },
     )
   },
