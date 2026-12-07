@@ -1,0 +1,60 @@
+name: Set cleaning configuration
+
+# Add rooms and cleaning tasks to a family's cleaning configuration in
+# Firestore (families/<familyId>/rooms and families/<familyId>/tasks) —
+# the database write path for the cleaning config, mirroring
+# bible-question-set.yml. The write is additive and upsert-only: rooms are
+# matched by name and tasks by (room, name); existing documents are never
+# modified or deleted. The job prints a read-back verification and fails
+# if it does not match the config.
+#   gh workflow run cleaning-config-set.yml -f config='<json>' [-f family_id=<id>] [-f dry_run=true]
+# Leave family_id empty to use the only family in the database.
+
+on:
+  workflow_dispatch:
+    inputs:
+      config:
+        description: 'Config JSON: {"rooms":[{"name":"…","categories":{"tidy":["…"],"clean":["…"],"deep":["…"]}}]}'
+        required: true
+        type: string
+      family_id:
+        description: 'Family document id (leave empty for the only family)'
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: 'Preview only — print what would be created, write nothing'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      - name: Set cleaning configuration
+        run: |
+          args=""
+          if [ -n "${{ inputs.family_id }}" ]; then
+            args="${{ inputs.family_id }}"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            args="$args --dry-run"
+          fi
+          node scripts/set-cleaning-config.mjs $args
+        env:
+          CLEANING_CONFIG_JSON: ${{ inputs.config }}

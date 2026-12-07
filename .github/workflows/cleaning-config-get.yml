@@ -1,0 +1,42 @@
+name: Get cleaning configuration
+
+# Print the cleaning configuration (rooms and their cleaning tasks) from
+# Firestore as JSON — the read path for the cleaning config, mirroring the
+# Bible-content write workflows. Run manually from the Actions tab, or:
+#   gh workflow run cleaning-config-get.yml [-f family_id=<id>]
+# Leave family_id empty to print every family's config.
+
+on:
+  workflow_dispatch:
+    inputs:
+      family_id:
+        description: 'Family document id (leave empty for all families)'
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      - name: Get cleaning configuration
+        run: |
+          if [ -n "${{ inputs.family_id }}" ]; then
+            node scripts/get-cleaning-config.mjs "${{ inputs.family_id }}"
+          else
+            node scripts/get-cleaning-config.mjs
+          fi
