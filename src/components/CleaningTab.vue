@@ -326,13 +326,6 @@ function openEditTask(task: Task) {
                     @video-click="lightboxVideoSrc = task.videoURL || null"
                   />
                 </div>
-
-                <button
-                  @click="openAddTask(room.id, cat)"
-                  class="text-sm font-bold text-amber-600 border-2 border-dashed border-amber-200 rounded-xl py-2 hover:bg-amber-50 cursor-pointer"
-                >
-                  + Task
-                </button>
               </div>
             </div>
 
