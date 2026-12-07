@@ -33,10 +33,13 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
 
+      # The sed prefix keeps GitHub from masking the JSON's bare "{" and "}"
+      # lines in the log (they collide with secret fragments), which would
+      # otherwise corrupt the printed config.
       - name: Get cleaning configuration
         run: |
           if [ -n "${{ inputs.family_id }}" ]; then
-            node scripts/get-cleaning-config.mjs "${{ inputs.family_id }}"
+            node scripts/get-cleaning-config.mjs "${{ inputs.family_id }}" | sed 's/^/| /'
           else
-            node scripts/get-cleaning-config.mjs
+            node scripts/get-cleaning-config.mjs | sed 's/^/| /'
           fi
