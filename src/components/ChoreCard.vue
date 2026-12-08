@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import CountdownLabel from './CountdownLabel.vue'
 import { CARD_VARIANT, CLEANING_CATEGORY_DOT_CLASS, type CardVariant, type CleaningCategory } from '../lib/constants'
 import { formatCents } from '../lib/format'
 
@@ -177,7 +176,7 @@ function onUnassignClick() {
           </span>
         </div>
 
-        <div class="text-sm mt-0.5 flex items-center gap-2 flex-wrap">
+        <div v-if="missed || pending || claimedByName || completed" class="text-sm mt-0.5 flex items-center gap-2 flex-wrap">
           <span v-if="missed" class="text-red-400 font-semibold">Missed</span>
           <span v-else-if="pending" class="text-amber-500 font-semibold">Saving…</span>
           <template v-else-if="claimedByName">
@@ -189,7 +188,6 @@ function onUnassignClick() {
             />
             <span :class="disabled ? 'text-stone-400' : 'text-amber-500'">{{ claimedByName }}</span>
           </template>
-          <CountdownLabel v-else-if="deadline && !completed" :deadline="deadline" :force-overdue-label="overdue" />
           <span v-else-if="completed" class="text-green-600 font-semibold">Done!</span>
         </div>
       </div>
