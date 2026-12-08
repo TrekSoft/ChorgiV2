@@ -94,9 +94,26 @@ export function taskCategory(task: Task): CleaningCategory {
   return task.category || CLEANING_CATEGORY.TIDY
 }
 
-/** Category selected for a room on a given cleaning day; defaults to tidy. */
-export function roomCategoryFor(day: CleaningDay | undefined, roomId: string): CleaningCategory {
-  return day?.roomCategories?.[roomId] || CLEANING_CATEGORY.TIDY
+/** Categories selected for a room on a given cleaning day; defaults to [tidy]. */
+export function roomCategoriesFor(day: CleaningDay | undefined, roomId: string): CleaningCategory[] {
+  return normalizeRoomCategories(day?.roomCategories?.[roomId])
+}
+
+/**
+ * Normalize a stored per-room category value to an explicit category set, in
+ * canonical tidy → clean → deep order. An array is used as-is (categories are
+ * individually selectable); a legacy single string expands to the old
+ * cumulative set; anything missing or empty defaults to [tidy].
+ */
+export function normalizeRoomCategories(
+  value: CleaningCategory | CleaningCategory[] | undefined,
+): CleaningCategory[] {
+  if (Array.isArray(value)) {
+    const selected = CLEANING_CATEGORIES.filter((c) => value.includes(c))
+    return selected.length > 0 ? selected : [CLEANING_CATEGORY.TIDY]
+  }
+  if (typeof value === 'string') return includedCategories(value)
+  return [CLEANING_CATEGORY.TIDY]
 }
 
 /** Cumulative set: tidy → [tidy], clean → [tidy, clean], deep → all three. */
@@ -120,7 +137,7 @@ export function cleaningSectionsForDate(
   if (!day) return []
   return (day.roomIds || [])
     .map((roomId) => {
-      const included = includedCategories(roomCategoryFor(day, roomId))
+      const included = roomCategoriesFor(day, roomId)
       return {
         room: rooms.find((r) => r.id === roomId)!,
         tasks: tasks

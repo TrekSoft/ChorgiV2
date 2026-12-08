@@ -138,8 +138,13 @@ export interface RoomDoc {
 
 export interface CleaningDayDoc {
   roomIds: string[]
-  /** Per-room cleaning category for this day; missing entries default to 'tidy' */
-  roomCategories?: Record<string, CleaningCategory>
+  /**
+   * Per-room cleaning categories for this day. Current values are an array of
+   * individually selected categories; legacy docs hold a single category
+   * string, which reads as the old cumulative set (see normalizeRoomCategories
+   * in lib/chore-utils). Missing entries default to ['tidy'].
+   */
+  roomCategories?: Record<string, CleaningCategory | CleaningCategory[]>
 }
 
 export interface CompletionDoc {

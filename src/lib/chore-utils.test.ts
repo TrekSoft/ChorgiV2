@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { taskCategory, roomCategoryFor, includedCategories, cleaningSectionsForDate, claimKeyFor, isClaimableOn } from './chore-utils'
+import { taskCategory, roomCategoriesFor, normalizeRoomCategories, includedCategories, cleaningSectionsForDate, claimKeyFor, isClaimableOn } from './chore-utils'
 import { CHORE_KIND, CLEANING_CATEGORY, RECURRENCE_TYPE } from './constants'
 import type { Task, Room, CleaningDay, Chore } from '../types/firebase'
 
@@ -37,15 +37,38 @@ describe('taskCategory', () => {
   })
 })
 
-describe('roomCategoryFor', () => {
-  it('returns the stored category for the room', () => {
-    const day = { id: 'd1', roomIds: ['r1'], roomCategories: { r1: CLEANING_CATEGORY.DEEP } } as CleaningDay
-    expect(roomCategoryFor(day, 'r1')).toBe(CLEANING_CATEGORY.DEEP)
+describe('roomCategoriesFor', () => {
+  it('returns the individually selected categories for the room', () => {
+    const day = { id: 'd1', roomIds: ['r1'], roomCategories: { r1: [CLEANING_CATEGORY.CLEAN] } } as CleaningDay
+    expect(roomCategoriesFor(day, 'r1')).toEqual([CLEANING_CATEGORY.CLEAN])
   })
 
-  it('defaults to tidy when missing', () => {
-    expect(roomCategoryFor({ id: 'd1', roomIds: ['r1'] } as CleaningDay, 'r1')).toBe(CLEANING_CATEGORY.TIDY)
-    expect(roomCategoryFor(undefined, 'r1')).toBe(CLEANING_CATEGORY.TIDY)
+  it('expands a legacy single category to the old cumulative set', () => {
+    const day = { id: 'd1', roomIds: ['r1'], roomCategories: { r1: CLEANING_CATEGORY.DEEP } } as CleaningDay
+    expect(roomCategoriesFor(day, 'r1')).toEqual([
+      CLEANING_CATEGORY.TIDY,
+      CLEANING_CATEGORY.CLEAN,
+      CLEANING_CATEGORY.DEEP,
+    ])
+  })
+
+  it('defaults to [tidy] when missing', () => {
+    expect(roomCategoriesFor({ id: 'd1', roomIds: ['r1'] } as CleaningDay, 'r1')).toEqual([CLEANING_CATEGORY.TIDY])
+    expect(roomCategoriesFor(undefined, 'r1')).toEqual([CLEANING_CATEGORY.TIDY])
+  })
+})
+
+describe('normalizeRoomCategories', () => {
+  it('keeps an array in canonical order and drops unknowns', () => {
+    expect(normalizeRoomCategories([CLEANING_CATEGORY.DEEP, CLEANING_CATEGORY.TIDY])).toEqual([
+      CLEANING_CATEGORY.TIDY,
+      CLEANING_CATEGORY.DEEP,
+    ])
+  })
+
+  it('defaults an empty array to [tidy]', () => {
+    expect(normalizeRoomCategories([])).toEqual([CLEANING_CATEGORY.TIDY])
+    expect(normalizeRoomCategories(undefined)).toEqual([CLEANING_CATEGORY.TIDY])
   })
 })
 
@@ -94,6 +117,26 @@ describe('cleaningSectionsForDate', () => {
   it('omits rooms whose included categories have no tasks', () => {
     const days = { [dateStr]: { id: dateStr, roomIds: ['r2'] } as CleaningDay } // r2 only has a deep task
     expect(cleaningSectionsForDate(dateStr, days, rooms, tasks)).toEqual([])
+  })
+
+  it('individually selected clean-only includes clean tasks but not tidy', () => {
+    const days = {
+      [dateStr]: { id: dateStr, roomIds: ['r1'], roomCategories: { r1: [CLEANING_CATEGORY.CLEAN] } } as CleaningDay,
+    }
+    const sections = cleaningSectionsForDate(dateStr, days, rooms, tasks)
+    expect(sections[0].tasks.map((t) => t.id)).toEqual(['t-clean'])
+  })
+
+  it('individually selected tidy + deep skips clean', () => {
+    const days = {
+      [dateStr]: {
+        id: dateStr,
+        roomIds: ['r1'],
+        roomCategories: { r1: [CLEANING_CATEGORY.TIDY, CLEANING_CATEGORY.DEEP] },
+      } as CleaningDay,
+    }
+    const sections = cleaningSectionsForDate(dateStr, days, rooms, tasks)
+    expect(sections[0].tasks.map((t) => t.id)).toEqual(['t-tidy', 't-legacy', 't-deep'])
   })
 })
 

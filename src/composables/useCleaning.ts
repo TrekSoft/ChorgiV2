@@ -14,6 +14,7 @@ import { db } from '../lib/firebase'
 import { familyId } from './useFamily'
 import type { Room, CleaningDay, RoomDoc } from '../types/firebase'
 import type { CleaningCategory } from '../lib/constants'
+import { normalizeRoomCategories } from '../lib/chore-utils'
 import { roomConverter, cleaningDayConverter } from '../types/firebase'
 
 export const rooms = ref<Room[]>([])
@@ -95,15 +96,15 @@ export async function removeRoom(roomId: string): Promise<void> {
 export async function setCleaningDayRooms(
   date: string,
   roomIds: string[],
-  roomCategories: Record<string, CleaningCategory> = {},
+  roomCategories: Record<string, CleaningCategory[]> = {},
 ): Promise<void> {
   const dayRef = doc(db, 'families', familyId.value!, 'cleaningDays', date)
   if (roomIds.length === 0) {
     await deleteDoc(dayRef)
   } else {
-    const categories: Record<string, CleaningCategory> = {}
+    const categories: Record<string, CleaningCategory[]> = {}
     for (const roomId of roomIds) {
-      categories[roomId] = roomCategories[roomId] || 'tidy'
+      categories[roomId] = normalizeRoomCategories(roomCategories[roomId])
     }
     await setDoc(dayRef, { roomIds, roomCategories: categories })
   }
