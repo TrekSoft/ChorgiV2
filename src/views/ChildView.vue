@@ -270,10 +270,12 @@ const assigned = computed(() => {
 const assignedGroups = computed(() => groupAssignedByTimeRange(assigned.value, timePeriods.value, now.value))
 
 // Accordion open state: ranges we're currently in open by default, the rest
-// stay closed; a manual tap overrides the default for that range.
+// stay closed; a manual tap overrides the default for that range. A range
+// that is fully done collapses instead of staying open on the default — it
+// stays open only when someone taps it open (Sarah, 2026-12-11).
 const groupOpenOverrides = ref<Record<string, boolean>>({})
 function isGroupOpen(group: TimeRangeGroup) {
-  return groupOpenOverrides.value[group.key] ?? group.active
+  return groupOpenOverrides.value[group.key] ?? (group.active && !sectionDone.value[group.key])
 }
 function toggleGroup(group: TimeRangeGroup) {
   groupOpenOverrides.value = { ...groupOpenOverrides.value, [group.key]: !isGroupOpen(group) }
@@ -595,7 +597,14 @@ async function onTaskUnclaim(task: ClaimableItem) {
                 <span class="text-lg font-extrabold accordion-title leading-tight">{{ group.name ?? group.label }}</span>
                 <span v-if="group.name" class="text-xs accordion-tag">{{ group.label }}</span>
               </span>
-              <span class="ml-auto shrink-0 bg-white border border-amber-200 accordion-tag text-xs font-bold px-2.5 py-1 rounded-full">
+              <span
+                v-if="group.totalCount > 0 && group.doneCount === group.totalCount"
+                class="ml-auto shrink-0 bg-green-500 text-white p-1.5 rounded-full flex items-center justify-center"
+                aria-label="All done"
+              >
+                <Icon icon="mdi:check" class="w-4 h-4" />
+              </span>
+              <span v-else class="ml-auto shrink-0 bg-white border border-amber-200 accordion-tag text-xs font-bold px-2.5 py-1 rounded-full">
                 {{ group.doneCount }} / {{ group.totalCount }} done
               </span>
               <Icon :icon="isGroupOpen(group) ? 'mdi:chevron-up' : 'mdi:chevron-down'" class="w-5 h-5 text-amber-700 shrink-0" />
