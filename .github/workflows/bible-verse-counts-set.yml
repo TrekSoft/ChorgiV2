@@ -1,0 +1,39 @@
+name: Set Bible verse counts
+
+# Merge verse counts into Firestore (bibleContent/verseCounts) — the write
+# path for chapter verse counts, which the app uses for the verse-pick after
+# a correct quiz answer.
+#   gh workflow run bible-verse-counts-set.yml -f counts='{"1-kings.1":53}'
+# The job prints the number of entries written and fails if the Firestore
+# read-back does not match.
+
+on:
+  workflow_dispatch:
+    inputs:
+      counts:
+        description: 'Counts JSON map: {"<slug>.<chapter>": <verse count>}'
+        required: true
+        type: string
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      - name: Set verse counts
+        run: node scripts/set-bible-verse-counts.mjs
+        env:
+          COUNTS_JSON: ${{ inputs.counts }}
