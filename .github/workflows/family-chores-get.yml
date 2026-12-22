@@ -1,0 +1,39 @@
+name: Get family chores
+
+# Print a family's children and assigned chores from Firestore as JSON —
+# the read path for chore data, mirroring cleaning-config-get.yml.
+# Run manually from the Actions tab, or:
+#   gh workflow run family-chores-get.yml -f family_id=<id>
+
+on:
+  workflow_dispatch:
+    inputs:
+      family_id:
+        description: 'Family document id'
+        required: true
+        type: string
+
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      # The JSON is base64-encoded for the log: GitHub masks bare "{" and
+      # "}" in log output (they collide with fragments of the service
+      # account secret), which would otherwise corrupt the printed data.
+      # Decode with: base64 -d
+      - name: Get family chores
+        run: node scripts/get-family-chores.mjs "${{ inputs.family_id }}" | base64 -w 76
