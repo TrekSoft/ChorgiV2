@@ -1,6 +1,6 @@
 // Shared helpers for the Sarah-app sync scripts (sync-cleaning-day,
 // tidy-groups-create, tidy-group-rename, tidy-group-delete, tidy-task-sync,
-// sync-pack-get, completion-status-get).
+// sync-pack-get, completion-status-get, child-tasks-get).
 //
 // Conventions mirror the other scripts: Admin db from bible-db.mjs, payload
 // via environment-variable JSON, exit 2 on malformed input, exit 1 on

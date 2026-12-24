@@ -1,0 +1,57 @@
+name: Get child tasks for a day
+
+# List one person's Chorgi tasks for one date (see
+# scripts/child-tasks-get.mjs) — assigned chores plus claimable chores they
+# are eligible for, with completion/claim state. child_id may be a child id
+# or a parent assignee id ("__parent_<uid>"). The date is a calendar date
+# in the family's timezone (America/New_York), pinned via TZ below.
+# The result JSON is base64-encoded in the log — decode with: base64 -d
+#   gh workflow run child-tasks-get.yml -f child_id=<id> -f date=yyyy-MM-dd [-f family_id=<id>]
+
+on:
+  workflow_dispatch:
+    inputs:
+      child_id:
+        description: 'Child id, or parent assignee id "__parent_<uid>" (from sync-pack-get)'
+        required: true
+        type: string
+      date:
+        description: 'Calendar date to list, yyyy-MM-dd (family timezone, America/New_York)'
+        required: true
+        type: string
+      family_id:
+        description: 'Family document id (leave empty for the only family)'
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      - name: Get child tasks
+        run: |
+          set -o pipefail
+          args=""
+          if [ -n "${{ inputs.family_id }}" ]; then
+            args="${{ inputs.family_id }}"
+          fi
+          node scripts/child-tasks-get.mjs $args | base64 -w 76
+        env:
+          CHILD_TASKS_CHILD_ID: ${{ inputs.child_id }}
+          CHILD_TASKS_DATE: ${{ inputs.date }}
+          TZ: America/New_York
