@@ -7,10 +7,12 @@
 // Payload (upsert):
 //   { "groupId": "<id>", "action": "upsert", "choreId": "<id, optional>",
 //     "chore": { "name": "Wipe sink",
-//                "assigneeChildIds": ["<childId>"]            // assigned, or
-//                "claimableEligibleChildIds": ["<childId>"],  // claimable
+//                "assigneeChildIds": ["<childId or __parent_<uid>>"],  // assigned, or
+//                "claimableEligibleChildIds": ["<childId>"],           // claimable, or
+//                "unassigned": true,                                    // assigned to nobody
 //                "timePeriodId": "<id from sync-pack-get, optional>",
 //                "photoUrl": "https://… (optional)" } }
+// Exactly one assignment shape per chore (see sync-assignment.mjs).
 // Payload (delete):
 //   { "groupId": "<id>", "action": "delete", "choreId": "<id>" }
 //
@@ -26,6 +28,7 @@ import {
   parseArgs,
   resolveFamilyId,
   loadChildIds,
+  loadParentIds,
   loadFamily,
   effectiveTimePeriods,
   assignmentFields,
@@ -86,9 +89,10 @@ if (payload.action === 'delete') {
 
 // ── Upsert ───────────────────────────────────────────────────────────────
 const childIds = await loadChildIds(familyId)
+const parentIds = await loadParentIds(familyId)
 const family = await loadFamily(familyId)
 const spec = payload.chore
-const assignment = assignmentFields(spec, childIds, `Chore "${spec.name}"`)
+const assignment = assignmentFields(spec, { childIds, parentIds }, `Chore "${spec.name}"`)
 
 let timePeriodId = spec.timePeriodId ?? null
 if (timePeriodId !== null) {

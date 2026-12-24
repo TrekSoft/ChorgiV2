@@ -6,6 +6,7 @@
 // write/verify failure, result JSON on stdout (diagnostics on stderr).
 
 import { db } from './bible-db.mjs'
+import { resolveAssignment, parentAssigneeId } from './sync-assignment.mjs'
 
 export function failUsage(message) {
   console.error(message)
@@ -67,6 +68,24 @@ export async function loadChildIds(familyId) {
 }
 
 /**
+ * The family's parents: the members collection holds the account-holding
+ * adults, and a parent is referenced in chore assigneeIds as
+ * "__parent_<uid>" (the app's PARENT_ASSIGNEE_PREFIX). Returns
+ * [{ id: "__parent_<uid>", name }] sorted by name — the sync-pack shape.
+ */
+export async function loadParents(familyId) {
+  const snap = await db.collection(`families/${familyId}/members`).get()
+  return snap.docs
+    .map((d) => ({ id: parentAssigneeId(d.id), name: d.data().name }))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+}
+
+/** The family's parent assignee ids ("__parent_<uid>") as a Set. */
+export async function loadParentIds(familyId) {
+  return new Set((await loadParents(familyId)).map((p) => p.id))
+}
+
+/**
  * The family's effective time periods: the family doc's array, or the app's
  * DEFAULT_TIME_PERIODS from src/lib/constants.ts when unset/empty.
  */
@@ -88,26 +107,18 @@ export function effectiveTimePeriods(family) {
 
 /**
  * Translate a payload chore's assignment into ChoreDoc fields, enforcing the
- * contract: exactly one of `assigneeChildIds` (direct assignment) or
- * `claimableEligibleChildIds` (claimable, eligibility set) per chore, and
- * every id must be a real child of the family.
+ * contract (see sync-assignment.mjs): exactly one assignment shape per
+ * chore — `assigneeChildIds` (direct assignment; child ids and/or parent
+ * ids "__parent_<uid>"), `claimableEligibleChildIds` (claimable, children
+ * only), or `"unassigned": true` (assigned to nobody). Every id must belong
+ * to the family. `validIds` is { childIds, parentIds } as Sets.
  */
-export function assignmentFields(spec, childIds, label) {
-  const hasAssigned = Array.isArray(spec.assigneeChildIds)
-  const hasClaimable = Array.isArray(spec.claimableEligibleChildIds)
-  if (hasAssigned === hasClaimable) {
-    failUsage(`${label}: provide exactly one of "assigneeChildIds" or "claimableEligibleChildIds".`)
+export function assignmentFields(spec, validIds, label) {
+  try {
+    return resolveAssignment(spec, validIds, label)
+  } catch (err) {
+    failUsage(err.message)
   }
-  const ids = hasAssigned ? spec.assigneeChildIds : spec.claimableEligibleChildIds
-  if (ids.length === 0) {
-    failUsage(`${label}: the id array must not be empty.`)
-  }
-  for (const id of ids) {
-    if (typeof id !== 'string' || !childIds.has(id)) {
-      failUsage(`${label}: unknown child id "${id}" (ids come from sync-pack-get).`)
-    }
-  }
-  return { assigneeIds: [...ids], claimable: hasClaimable }
 }
 
 /** Delete a list of document refs in batches (Firestore caps a batch at 500). */

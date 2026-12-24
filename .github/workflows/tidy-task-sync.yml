@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       payload:
-        description: 'Payload JSON: {"groupId":"…","action":"upsert","chore":{"name":"…","assigneeChildIds":["…"]}} or {"groupId":"…","action":"delete","choreId":"…"}'
+        description: 'Payload JSON: {"groupId":"…","action":"upsert","chore":{"name":"…","assigneeChildIds":["<childId or __parent_<uid>>"]}} — or "claimableEligibleChildIds":["<childId>"], or "unassigned":true in the chore — or {"groupId":"…","action":"delete","choreId":"…"}'
         required: true
         type: string
       family_id:

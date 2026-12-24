@@ -1,8 +1,9 @@
 name: Get sync pack
 
-# Print the family's sync pack — child ids and time-period ids that
-# Sarah's app keys everything by (see scripts/sync-pack-get.mjs). Re-run
-# whenever the family changes (e.g. a new child is added in Chorgi).
+# Print the family's sync pack — child ids, parent ids ("__parent_<uid>"),
+# and time-period ids that Sarah's app keys everything by (see
+# scripts/sync-pack-get.mjs). Re-run whenever the family changes (e.g. a
+# new child is added in Chorgi).
 # The JSON is base64-encoded in the log — decode with: base64 -d
 #   gh workflow run sync-pack-get.yml [-f family_id=<id>]
 
