@@ -1,6 +1,6 @@
 import { parse, format, setHours, setMinutes, setSeconds, setMilliseconds, startOfDay, endOfDay } from 'date-fns'
 import { effectiveTimeWindow } from './recurrence'
-import type { AssignedEntry, TimePeriod } from '../types/firebase'
+import type { AssignedEntry, ScheduleEntry, TimePeriod } from '../types/firebase'
 
 /** One accordion's worth of assigned chores: every entry sharing a time range. */
 export interface TimeRangeGroup {
@@ -74,6 +74,103 @@ export function groupEntriesIntoBlocks(entries: AssignedEntry[]): TimeBlock[] {
     if (entry.completed) block.doneCount += 1
   }
   return blocks
+}
+
+/** One ungrouped chore in a parent-schedule time slot. */
+export interface ScheduleChoreBlock {
+  type: 'chore'
+  entry: ScheduleEntry
+}
+
+/** All of a chore group's chores within one parent-schedule time slot. */
+export interface ScheduleGroupBlock {
+  type: 'group'
+  groupId: string
+  entries: ScheduleEntry[]
+}
+
+export type ScheduleBlock = ScheduleChoreBlock | ScheduleGroupBlock
+
+/** One time slot's worth of parent-schedule entries for a day. */
+export interface ScheduleSlotGroup {
+  /** Stable key for the slot: '<start>|<end>', or 'anytime' when unbounded. */
+  key: string
+  /** 'HH:mm' bounds of the slot; null when that side is unbounded. */
+  start: string | null
+  end: string | null
+  /** Header label, e.g. '7:00 AM – 12:00 PM', 'Anytime'. */
+  label: string
+  /**
+   * The linked time period's name (e.g. 'Morning') when every entry in the
+   * slot comes from that same period; null when the slot mixes sources.
+   */
+  name: string | null
+  entries: ScheduleEntry[]
+  /**
+   * The same entries split into render blocks: ungrouped chores stand alone,
+   * while chores sharing a groupId collapse into one group block (in
+   * first-appearance order) that the view renders as a nested accordion.
+   */
+  blocks: ScheduleBlock[]
+}
+
+/** Split parent-schedule entries into per-slot render blocks (see ScheduleSlotGroup.blocks). */
+export function groupScheduleEntriesIntoBlocks(entries: ScheduleEntry[]): ScheduleBlock[] {
+  const blocks: ScheduleBlock[] = []
+  const byGroup = new Map<string, ScheduleGroupBlock>()
+  for (const entry of entries) {
+    const groupId = entry.item.groupId || null
+    if (!groupId) {
+      blocks.push({ type: 'chore', entry })
+      continue
+    }
+    let block = byGroup.get(groupId)
+    if (!block) {
+      block = { type: 'group', groupId, entries: [] }
+      byGroup.set(groupId, block)
+      blocks.push(block)
+    }
+    block.entries.push(entry)
+  }
+  return blocks
+}
+
+/**
+ * Group a day's parent-schedule entries by their unique effective time slot
+ * (linked time period wins over the stored window snapshot; windowless chores
+ * land in an "Anytime" slot). Slots are ordered by start time with Anytime
+ * last; entries keep the order they were passed in.
+ */
+export function groupScheduleByTimeSlot(entries: ScheduleEntry[], periods: TimePeriod[]): ScheduleSlotGroup[] {
+  const byKey = new Map<string, ScheduleSlotGroup>()
+  const namesByKey = new Map<string, Set<string | null>>()
+  for (const entry of entries) {
+    const window = effectiveTimeWindow(entry.item, periods)
+    const start = window?.start || null
+    const end = window?.end || null
+    const key = start || end ? `${start ?? ''}|${end ?? ''}` : 'anytime'
+    let slot = byKey.get(key)
+    if (!slot) {
+      slot = { key, start, end, label: timeRangeLabel(start, end), name: null, entries: [], blocks: [] }
+      byKey.set(key, slot)
+      namesByKey.set(key, new Set())
+    }
+    const period = entry.item.timePeriodId ? periods.find((p) => p.id === entry.item.timePeriodId) : undefined
+    namesByKey.get(key)!.add(period?.label ?? null)
+    slot.entries.push(entry)
+  }
+  for (const slot of byKey.values()) {
+    const names = namesByKey.get(slot.key)!
+    slot.name = names.size === 1 ? [...names][0] : null
+    slot.blocks = groupScheduleEntriesIntoBlocks(slot.entries)
+  }
+  return [...byKey.values()].sort((a, b) => {
+    if (a.key === 'anytime') return 1
+    if (b.key === 'anytime') return -1
+    const startCmp = (a.start ?? '00:00').localeCompare(b.start ?? '00:00')
+    if (startCmp !== 0) return startCmp
+    return (a.end ?? '23:59').localeCompare(b.end ?? '23:59')
+  })
 }
 
 function formatTime(hhmm: string): string {

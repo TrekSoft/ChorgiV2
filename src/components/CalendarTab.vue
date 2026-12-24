@@ -12,7 +12,8 @@ import { children } from '../composables/useChildren'
 import { chores, choresLoading } from '../composables/useChores'
 import { choreGroups } from '../composables/useChoreGroups'
 import { claims, claimIdFor, completions, completionIdFor } from '../composables/useCompletions'
-import { resolveTimeWindow } from '../composables/useTimePeriods'
+import { resolveTimeWindow, timePeriods } from '../composables/useTimePeriods'
+import { groupScheduleByTimeSlot, type ScheduleSlotGroup } from '../lib/time-groups'
 import type { Chore, ChoreGroup, Child, ScheduleEntry, ChoreFormInitial } from '../types/firebase'
 import ScheduleItem from './ScheduleItem.vue'
 import PhotoLightbox from './PhotoLightbox.vue'
@@ -47,20 +48,45 @@ function toggleDay(day: Date) {
   }
 }
 
-// chore-group accordions inside a day column: collapsed by default, open
+// time-slot accordions inside a day column: collapsed by default, open
+// while searching so matches are visible
+const slotExpandedOverrides = ref<Record<string, boolean>>({})
+
+function slotKey(day: Date, slot: ScheduleSlotGroup) {
+  return `${format(day, DATE_FORMAT)}:${slot.key}`
+}
+
+function isSlotExpanded(day: Date, slot: ScheduleSlotGroup) {
+  if (searchQuery.value.trim()) return true
+  return slotExpandedOverrides.value[slotKey(day, slot)] ?? false
+}
+
+function toggleSlot(day: Date, slot: ScheduleSlotGroup) {
+  const key = slotKey(day, slot)
+  slotExpandedOverrides.value = {
+    ...slotExpandedOverrides.value,
+    [key]: !isSlotExpanded(day, slot),
+  }
+}
+
+// chore-group accordions inside a time slot: collapsed by default, open
 // while searching so matches are visible
 const groupExpandedOverrides = ref<Record<string, boolean>>({})
 
-function isGroupExpanded(day: Date, group: ChoreGroup) {
-  if (searchQuery.value.trim()) return true
-  return groupExpandedOverrides.value[`${format(day, DATE_FORMAT)}:${group.id}`] ?? false
+function groupKey(day: Date, slot: ScheduleSlotGroup | null, group: ChoreGroup) {
+  return `${format(day, DATE_FORMAT)}:${slot?.key ?? 'day-level'}:${group.id}`
 }
 
-function toggleGroup(day: Date, group: ChoreGroup) {
-  const key = `${format(day, DATE_FORMAT)}:${group.id}`
+function isGroupExpanded(day: Date, slot: ScheduleSlotGroup | null, group: ChoreGroup) {
+  if (searchQuery.value.trim()) return true
+  return groupExpandedOverrides.value[groupKey(day, slot, group)] ?? false
+}
+
+function toggleGroup(day: Date, slot: ScheduleSlotGroup | null, group: ChoreGroup) {
+  const key = groupKey(day, slot, group)
   groupExpandedOverrides.value = {
     ...groupExpandedOverrides.value,
-    [key]: !isGroupExpanded(day, group),
+    [key]: !isGroupExpanded(day, slot, group),
   }
 }
 
@@ -140,37 +166,60 @@ function visibleOn(chore: Chore, day: Date): boolean {
   return true
 }
 
-/** Ungrouped chores for the day, in the day's flat list. */
-function entriesFor(day: Date): ScheduleEntry[] {
-  const entries = chores.value
-    .filter((chore) => !chore.groupId && visibleOn(chore, day))
-    .map(toEntry)
+/** Every chore visible on the day (grouped and ungrouped), sorted by start time. */
+function visibleEntriesFor(day: Date): ScheduleEntry[] {
+  const entries = chores.value.filter((chore) => visibleOn(chore, day)).map(toEntry)
   entries.sort((a, b) => a.sortKey.localeCompare(b.sortKey))
   return entries
 }
 
-interface DayGroup {
-  group: ChoreGroup
-  entries: ScheduleEntry[]
+type DayBlock =
+  | { type: 'chore'; entry: ScheduleEntry }
+  | { type: 'group'; group: ChoreGroup; entries: ScheduleEntry[] }
+
+interface DaySlot {
+  slot: ScheduleSlotGroup
+  blocks: DayBlock[]
 }
 
-/** Chore groups with at least one chore occurring on the day. */
-function groupsFor(day: Date): DayGroup[] {
-  const result: DayGroup[] = []
-  for (const group of choreGroups.value) {
-    if (group.active === false) continue
-    const entries = chores.value
-      .filter((chore) => chore.groupId === group.id && visibleOn(chore, day))
-      .map(toEntry)
-    if (entries.length === 0) continue
-    entries.sort((a, b) => a.sortKey.localeCompare(b.sortKey))
-    result.push({ group, entries })
-  }
-  return result
+/**
+ * The day's chores bucketed into time-slot accordions; within a slot, chores
+ * sharing a group collapse into one group block. A group block whose group
+ * doc is gone (or inactive) flattens back to plain chores rather than
+ * vanishing.
+ */
+function slotsFor(day: Date): DaySlot[] {
+  return groupScheduleByTimeSlot(visibleEntriesFor(day), timePeriods.value).map((slot) => ({
+    slot,
+    blocks: slot.blocks.flatMap((block): DayBlock[] => {
+      if (block.type === 'chore') return [{ type: 'chore', entry: block.entry }]
+      const group = choreGroups.value.find((g) => g.id === block.groupId && g.active !== false)
+      if (!group) return block.entries.map((entry) => ({ type: 'chore' as const, entry }))
+      return [{ type: 'group', group, entries: block.entries }]
+    }),
+  }))
+}
+
+/**
+ * Active chore groups with no visible chores on the day. Unlike the child
+ * view, the parent schedule always renders every group — the group accordion
+ * (and its Add Chore button) is the only way to add a chore to a group, so an
+ * empty group must never disappear. Empty groups have no time slot, so they
+ * render as day-level accordions below the day's slots. Hidden while
+ * searching, when only groups with matching chores show.
+ */
+function emptyGroupsFor(day: Date): ChoreGroup[] {
+  if (searchQuery.value.trim()) return []
+  const withEntries = new Set(
+    visibleEntriesFor(day)
+      .map((entry) => entry.item.groupId)
+      .filter((id): id is string => !!id),
+  )
+  return choreGroups.value.filter((group) => group.active !== false && !withEntries.has(group.id))
 }
 
 function dayCount(day: Date): number {
-  return entriesFor(day).length + groupsFor(day).reduce((sum, g) => sum + g.entries.length, 0)
+  return visibleEntriesFor(day).length
 }
 
 // --- dialog state ---
@@ -320,96 +369,173 @@ function openEditGroup(group: ChoreGroup) {
         </div>
 
         <div :class="isDayExpanded(day) ? 'flex flex-col gap-2 flex-1' : 'hidden min-[1400px]:flex min-[1400px]:flex-col min-[1400px]:gap-2 min-[1400px]:flex-1'">
-          <ScheduleItem
-            v-for="entry in entriesFor(day)"
-            :key="entry.key"
-            :name="entry.item.name"
-            :icon-name="entry.item.iconName"
-            :photo-url="entry.item.photoURL"
-            :video-url="entry.item.videoURL"
-            :video-thumb-url="entry.item.videoThumbURL"
-            :time-window="resolveTimeWindow(entry.item).timeWindow"
-            :time-period-label="resolveTimeWindow(entry.item).label"
-            :weekly="!!entry.item.weekly"
-            :no-deadline="!!entry.item.noDeadline"
-            :oneoff="entry.item.kind === CHORE_KIND.ONEOFF"
-            :frame="choreFrameKind(entry.item)"
-            :bonus-cents="entry.item.bonusCents || null"
-            :bonus-max-cents="entry.item.bonusMaxCents || null"
-            :assignees="entry.assignees"
-            :assigned-to-all="entry.assignedToAll"
-            :claimable="entry.claimable"
-            @click="openEdit(entry)"
-            @photo-click="lightboxSrc = entry.item.photoURL || null"
-            @video-click="lightboxVideoSrc = entry.item.videoURL || null"
-          />
-
-          <!-- chore groups: day-level accordions, outside any time slot -->
+          <!-- time slots: one accordion per unique slot with chores that day,
+               collapsed by default; inside, one accordion per chore group -->
           <div
-            v-for="dayGroup in groupsFor(day)"
-            :key="dayGroup.group.id"
+            v-for="daySlot in slotsFor(day)"
+            :key="daySlot.slot.key"
+            class="rounded-xl border-2 border-amber-200 overflow-hidden"
+          >
+            <button
+              type="button"
+              class="flex items-center gap-1.5 w-full px-2 py-1.5 text-left cursor-pointer bg-amber-50 hover:bg-amber-100 transition-colors"
+              :aria-expanded="isSlotExpanded(day, daySlot.slot)"
+              @click="toggleSlot(day, daySlot.slot)"
+            >
+              <Icon
+                icon="mdi:chevron-down"
+                class="w-4 h-4 shrink-0 text-amber-600 transition-transform"
+                :class="isSlotExpanded(day, daySlot.slot) ? '' : '-rotate-90'"
+              />
+              <span class="font-bold text-sm text-amber-900 truncate">{{ daySlot.slot.name ?? daySlot.slot.label }}</span>
+              <span v-if="daySlot.slot.name" class="shrink-0 text-xs font-medium text-amber-500">{{ daySlot.slot.label }}</span>
+              <span class="shrink-0 text-xs font-medium text-amber-500">{{ daySlot.slot.entries.length }}</span>
+            </button>
+            <div v-if="isSlotExpanded(day, daySlot.slot)" class="flex flex-col gap-2 p-2 bg-white">
+              <template
+                v-for="block in daySlot.blocks"
+                :key="block.type === 'group' ? `group-${block.group.id}` : block.entry.key"
+              >
+                <ScheduleItem
+                  v-if="block.type === 'chore'"
+                  :name="block.entry.item.name"
+                  :icon-name="block.entry.item.iconName"
+                  :photo-url="block.entry.item.photoURL"
+                  :video-url="block.entry.item.videoURL"
+                  :video-thumb-url="block.entry.item.videoThumbURL"
+                  :time-window="resolveTimeWindow(block.entry.item).timeWindow"
+                  :time-period-label="resolveTimeWindow(block.entry.item).label"
+                  :weekly="!!block.entry.item.weekly"
+                  :no-deadline="!!block.entry.item.noDeadline"
+                  :oneoff="block.entry.item.kind === CHORE_KIND.ONEOFF"
+                  :frame="choreFrameKind(block.entry.item)"
+                  :bonus-cents="block.entry.item.bonusCents || null"
+                  :bonus-max-cents="block.entry.item.bonusMaxCents || null"
+                  :assignees="block.entry.assignees"
+                  :assigned-to-all="block.entry.assignedToAll"
+                  :claimable="block.entry.claimable"
+                  @click="openEdit(block.entry)"
+                  @photo-click="lightboxSrc = block.entry.item.photoURL || null"
+                  @video-click="lightboxVideoSrc = block.entry.item.videoURL || null"
+                />
+                <div
+                  v-else
+                  class="rounded-xl border-2 overflow-hidden"
+                  :class="CHORE_GROUP_ACCENT[block.group.type].border"
+                >
+                  <div
+                    class="flex items-center gap-1 px-2 py-1.5 transition-colors"
+                    :class="CHORE_GROUP_ACCENT[block.group.type].header"
+                  >
+                    <button
+                      type="button"
+                      class="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                      :aria-expanded="isGroupExpanded(day, daySlot.slot, block.group)"
+                      @click="toggleGroup(day, daySlot.slot, block.group)"
+                    >
+                      <Icon
+                        icon="mdi:chevron-down"
+                        class="w-4 h-4 shrink-0 text-amber-600 transition-transform"
+                        :class="isGroupExpanded(day, daySlot.slot, block.group) ? '' : '-rotate-90'"
+                      />
+                      <span class="font-bold text-sm text-amber-900 truncate">{{ block.group.name }}</span>
+                      <span
+                        class="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
+                        :class="CHORE_GROUP_ACCENT[block.group.type].chip"
+                      >
+                        {{ block.group.type }}
+                      </span>
+                      <span class="shrink-0 text-xs font-medium text-amber-500">{{ block.entries.length }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="shrink-0 w-6 h-6 rounded-full hover:bg-white/70 text-amber-600 flex items-center justify-center cursor-pointer"
+                      title="Edit group"
+                      @click="openEditGroup(block.group)"
+                    >
+                      <Icon icon="mdi:pencil" class="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div v-if="isGroupExpanded(day, daySlot.slot, block.group)" class="flex flex-col gap-2 p-2 bg-white">
+                    <ScheduleItem
+                      v-for="entry in block.entries"
+                      :key="entry.key"
+                      :name="entry.item.name"
+                      :icon-name="entry.item.iconName"
+                      :photo-url="entry.item.photoURL"
+                      :video-url="entry.item.videoURL"
+                      :video-thumb-url="entry.item.videoThumbURL"
+                      :time-window="resolveTimeWindow(entry.item).timeWindow"
+                      :time-period-label="resolveTimeWindow(entry.item).label"
+                      :weekly="!!entry.item.weekly"
+                      :no-deadline="!!entry.item.noDeadline"
+                      :oneoff="entry.item.kind === CHORE_KIND.ONEOFF"
+                      :frame="choreFrameKind(entry.item, block.group.type)"
+                      :bonus-cents="entry.item.bonusCents || null"
+                      :bonus-max-cents="entry.item.bonusMaxCents || null"
+                      :assignees="entry.assignees"
+                      :assigned-to-all="entry.assignedToAll"
+                      :claimable="entry.claimable"
+                      @click="openEdit(entry)"
+                      @photo-click="lightboxSrc = entry.item.photoURL || null"
+                      @video-click="lightboxVideoSrc = entry.item.videoURL || null"
+                    />
+                    <button
+                      @click="openAdd(day, block.group.id)"
+                      class="text-xs font-bold border-2 border-dashed border-amber-200 rounded-xl py-1.5 hover:bg-amber-50 text-amber-600 cursor-pointer"
+                    >
+                      + Add chore
+                    </button>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- empty chore groups: no chores this day, but always rendered at
+               day level (collapsed) so chores can be added to them -->
+          <div
+            v-for="group in emptyGroupsFor(day)"
+            :key="`empty-${group.id}`"
             class="rounded-xl border-2 overflow-hidden"
-            :class="CHORE_GROUP_ACCENT[dayGroup.group.type].border"
+            :class="CHORE_GROUP_ACCENT[group.type].border"
           >
             <div
               class="flex items-center gap-1 px-2 py-1.5 transition-colors"
-              :class="CHORE_GROUP_ACCENT[dayGroup.group.type].header"
+              :class="CHORE_GROUP_ACCENT[group.type].header"
             >
               <button
                 type="button"
                 class="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
-                :aria-expanded="isGroupExpanded(day, dayGroup.group)"
-                @click="toggleGroup(day, dayGroup.group)"
+                :aria-expanded="isGroupExpanded(day, null, group)"
+                @click="toggleGroup(day, null, group)"
               >
                 <Icon
                   icon="mdi:chevron-down"
                   class="w-4 h-4 shrink-0 text-amber-600 transition-transform"
-                  :class="isGroupExpanded(day, dayGroup.group) ? '' : '-rotate-90'"
+                  :class="isGroupExpanded(day, null, group) ? '' : '-rotate-90'"
                 />
-                <span class="font-bold text-sm text-amber-900 truncate">{{ dayGroup.group.name }}</span>
+                <span class="font-bold text-sm text-amber-900 truncate">{{ group.name }}</span>
                 <span
                   class="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
-                  :class="CHORE_GROUP_ACCENT[dayGroup.group.type].chip"
+                  :class="CHORE_GROUP_ACCENT[group.type].chip"
                 >
-                  {{ dayGroup.group.type }}
+                  {{ group.type }}
                 </span>
-                <span class="shrink-0 text-xs font-medium text-amber-500">{{ dayGroup.entries.length }}</span>
+                <span class="shrink-0 text-xs font-medium text-amber-500">0</span>
               </button>
               <button
                 type="button"
                 class="shrink-0 w-6 h-6 rounded-full hover:bg-white/70 text-amber-600 flex items-center justify-center cursor-pointer"
                 title="Edit group"
-                @click="openEditGroup(dayGroup.group)"
+                @click="openEditGroup(group)"
               >
                 <Icon icon="mdi:pencil" class="w-3.5 h-3.5" />
               </button>
             </div>
-            <div v-if="isGroupExpanded(day, dayGroup.group)" class="flex flex-col gap-2 p-2 bg-white">
-              <ScheduleItem
-                v-for="entry in dayGroup.entries"
-                :key="entry.key"
-                :name="entry.item.name"
-                :icon-name="entry.item.iconName"
-                :photo-url="entry.item.photoURL"
-                :video-url="entry.item.videoURL"
-                :video-thumb-url="entry.item.videoThumbURL"
-                :time-window="resolveTimeWindow(entry.item).timeWindow"
-                :time-period-label="resolveTimeWindow(entry.item).label"
-                :weekly="!!entry.item.weekly"
-                :no-deadline="!!entry.item.noDeadline"
-                :oneoff="entry.item.kind === CHORE_KIND.ONEOFF"
-                :frame="choreFrameKind(entry.item, dayGroup.group.type)"
-                :bonus-cents="entry.item.bonusCents || null"
-                :bonus-max-cents="entry.item.bonusMaxCents || null"
-                :assignees="entry.assignees"
-                :assigned-to-all="entry.assignedToAll"
-                :claimable="entry.claimable"
-                @click="openEdit(entry)"
-                @photo-click="lightboxSrc = entry.item.photoURL || null"
-                @video-click="lightboxVideoSrc = entry.item.videoURL || null"
-              />
+            <div v-if="isGroupExpanded(day, null, group)" class="flex flex-col gap-2 p-2 bg-white">
               <button
-                @click="openAdd(day, dayGroup.group.id)"
+                @click="openAdd(day, group.id)"
                 class="text-xs font-bold border-2 border-dashed border-amber-200 rounded-xl py-1.5 hover:bg-amber-50 text-amber-600 cursor-pointer"
               >
                 + Add chore
