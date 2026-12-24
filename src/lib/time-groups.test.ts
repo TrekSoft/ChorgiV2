@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupAssignedByTimeRange, groupEntriesIntoBlocks, groupScheduleByTimeSlot, timeRangeLabel } from './time-groups'
+import { groupAccordionDefaultOpen, groupAssignedByTimeRange, groupEntriesIntoBlocks, groupScheduleByTimeSlot, slotAccordionDefaultOpen, timeRangeLabel } from './time-groups'
 import type { AssignedEntry, Chore, ScheduleEntry, TimePeriod } from '../types/firebase'
 
 const PERIODS: TimePeriod[] = [
@@ -226,5 +226,29 @@ describe('groupEntriesIntoBlocks', () => {
       expect(g2.totalCount).toBe(2)
       expect(g2.doneCount).toBe(1)
     }
+  })
+})
+
+describe('slotAccordionDefaultOpen', () => {
+  it('opens the active slot until it is fully done', () => {
+    expect(slotAccordionDefaultOpen({ active: true, doneCount: 1, totalCount: 2 })).toBe(true)
+    expect(slotAccordionDefaultOpen({ active: true, doneCount: 2, totalCount: 2 })).toBe(false)
+  })
+
+  it('keeps inactive slots closed', () => {
+    expect(slotAccordionDefaultOpen({ active: false, doneCount: 0, totalCount: 2 })).toBe(false)
+    expect(slotAccordionDefaultOpen({ active: false, doneCount: 2, totalCount: 2 })).toBe(false)
+  })
+
+  it('opens an active slot with nothing in it yet', () => {
+    expect(slotAccordionDefaultOpen({ active: true, doneCount: 0, totalCount: 0 })).toBe(true)
+  })
+})
+
+describe('groupAccordionDefaultOpen', () => {
+  it('stays open until every chore in the group is done', () => {
+    expect(groupAccordionDefaultOpen({ doneCount: 0, totalCount: 2 })).toBe(true)
+    expect(groupAccordionDefaultOpen({ doneCount: 1, totalCount: 2 })).toBe(true)
+    expect(groupAccordionDefaultOpen({ doneCount: 2, totalCount: 2 })).toBe(false)
   })
 })

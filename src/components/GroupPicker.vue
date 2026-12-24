@@ -47,8 +47,6 @@ function choose(id: string | null) {
         @click="open = !open"
       >
         <Icon icon="mdi:folder-outline" class="w-5 h-5 shrink-0 text-amber-500" />
-        <span v-if="selected" class="font-bold text-amber-900 truncate">{{ selected.name }}</span>
-        <span v-else class="text-amber-400">No group</span>
         <span
           v-if="selected"
           class="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
@@ -56,6 +54,8 @@ function choose(id: string | null) {
         >
           {{ selected.type }}
         </span>
+        <span v-if="selected" class="font-bold text-amber-900 truncate">{{ selected.name }}</span>
+        <span v-else class="text-amber-400">No group</span>
       </button>
       <button
         v-if="selected"
@@ -106,13 +106,13 @@ function choose(id: string | null) {
           @click="choose(group.id)"
         >
           <Icon icon="mdi:folder-outline" class="w-5 h-5 shrink-0 text-amber-500" />
-          <span class="font-bold text-amber-900 truncate">{{ group.name }}</span>
           <span
             class="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
             :class="CHORE_GROUP_ACCENT[group.type].chip"
           >
             {{ group.type }}
           </span>
+          <span class="font-bold text-amber-900 truncate">{{ group.name }}</span>
           <Icon v-if="group.id === modelValue" icon="mdi:check" class="w-5 h-5 ml-auto shrink-0 text-amber-600" />
         </button>
         <p v-if="filtered.length === 0" class="px-3 py-2.5 text-sm text-amber-400">
