@@ -8,8 +8,8 @@ import type { AssignedEntry } from '../types/firebase'
 
 /**
  * A chore group's accordion nested inside a time slot, shared by the child
- * view and the parent My Chores view. Starts open until every chore in the
- * block is done; a manual tap overrides the default. The block only exists
+ * view and the parent My Chores view. Starts collapsed; a manual tap opens
+ * it. The block only exists
  * when the doer has chores in the group (in this slot), so an empty group
  * never renders. Entries render through the default scoped slot.
  */
