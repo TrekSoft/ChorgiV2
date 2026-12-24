@@ -4,18 +4,17 @@ import { useRoute, useRouter } from 'vue-router'
 import { format } from 'date-fns'
 import { Icon } from '@iconify/vue'
 import { occursOn, deadlineFor } from '../lib/recurrence'
-import { groupAssignedByTimeRange, type TimeRangeGroup } from '../lib/time-groups'
+import { groupAssignedByTimeRange, type TimeRangeGroup, type GroupBlock } from '../lib/time-groups'
 import { timePeriods } from '../composables/useTimePeriods'
-import { CHORE_KIND, CARD_VARIANT, CONFETTI_MODE, FORM_KIND, NOW_TICK_INTERVAL_MS, OFFLINE_MESSAGE, PARENT_ASSIGNEE_PREFIX, TOAST_DURATION_MS, WEEK_START_SUNDAY, BIBLE_RETRY_COOLDOWN_MS, type ConfettiMode, type FormKind } from '../lib/constants'
+import { CHORE_KIND, CARD_VARIANT, CONFETTI_MODE, CHORE_GROUP_ACCENT, NOW_TICK_INTERVAL_MS, OFFLINE_MESSAGE, PARENT_ASSIGNEE_PREFIX, TOAST_DURATION_MS, WEEK_START_SUNDAY, BIBLE_RETRY_COOLDOWN_MS, type ConfettiMode } from '../lib/constants'
 import { DATE_FORMAT, formatCents } from '../lib/format'
-import { isParentAssignee, parentAssigneeDisplay, cleaningSectionsForDate, taskCategory, claimKeyFor, isClaimableOn } from '../lib/chore-utils'
+import { isParentAssignee, parentAssigneeDisplay, claimKeyFor, isClaimableOn, isClaimableChore, choreFrameKind } from '../lib/chore-utils'
 import { currentUser } from '../composables/useAuth'
 import { family } from '../composables/useFamily'
 import { familyMembers } from '../composables/useFamilyMembers'
 import { children, upsertChild } from '../composables/useChildren'
 import { chores, choresLoading } from '../composables/useChores'
-import { tasks, tasksLoading } from '../composables/useTasks'
-import { rooms, cleaningDays } from '../composables/useCleaning'
+import { choreGroupById } from '../composables/useChoreGroups'
 import {
   completions,
   claims,
@@ -47,7 +46,7 @@ import JackpotWheel from '../components/JackpotWheel.vue'
 import BibleChapterModal from '../components/BibleChapterModal.vue'
 import PhotoLightbox from '../components/PhotoLightbox.vue'
 import ChoreFormDialog from '../components/ChoreFormDialog.vue'
-import type { Chore, Task, Claim, Child, ClaimableItem, AssignedEntry } from '../types/firebase'
+import type { Chore, Claim, Child, ClaimableItem, AssignedEntry } from '../types/firebase'
 
 const route = useRoute()
 const router = useRouter()
@@ -203,20 +202,12 @@ function claimCardBonus(task: ClaimableItem): number | null {
   return task.bonusCents || null
 }
 
-// --- admin mode: edit a chore/task straight from its card ---
+// --- admin mode: edit a chore straight from its card ---
 const editDialogOpen = ref(false)
-const editDialogKind = ref<FormKind>(FORM_KIND.RECURRING_CHORE)
-const editingItem = ref<Chore | Task | null>(null)
+const editingItem = ref<Chore | null>(null)
 
 function openChoreEdit(chore: Chore) {
-  editDialogKind.value = chore.kind === CHORE_KIND.ONEOFF ? FORM_KIND.ONEOFF_CHORE : FORM_KIND.RECURRING_CHORE
   editingItem.value = chore
-  editDialogOpen.value = true
-}
-
-function openTaskEdit(task: Task) {
-  editDialogKind.value = FORM_KIND.CLEANING_TASK
-  editingItem.value = task
   editDialogOpen.value = true
 }
 
@@ -238,6 +229,7 @@ const assigned = computed(() => {
   const list: AssignedEntry[] = []
   for (const chore of chores.value) {
     if (chore.active === false) continue
+    if (isClaimableChore(chore)) continue // claimables live in the Extra chores pane
     if (!(chore.assigneeIds || []).includes(child.value.id)) continue
     if (!occursOn(chore, now.value)) continue
     const completion = completions.value[completionIdFor(chore, child.value.id, now.value, weekStartsOn.value)]
@@ -268,6 +260,23 @@ const assigned = computed(() => {
 
 // --- assigned chores grouped into one accordion per time range ---
 const assignedGroups = computed(() => groupAssignedByTimeRange(assigned.value, timePeriods.value, now.value))
+
+// --- chore groups nested inside a time-range section ---
+// A group block renders as its own accordion inside the slot; it starts open
+// until every chore in it (in this slot) is done.
+const nestedGroupOpenOverrides = ref<Record<string, boolean>>({})
+function isNestedGroupOpen(rangeKey: string, block: GroupBlock) {
+  return nestedGroupOpenOverrides.value[`${rangeKey}:${block.groupId}`] ?? block.doneCount < block.totalCount
+}
+function toggleNestedGroup(rangeKey: string, block: GroupBlock) {
+  const key = `${rangeKey}:${block.groupId}`
+  nestedGroupOpenOverrides.value = { ...nestedGroupOpenOverrides.value, [key]: !isNestedGroupOpen(rangeKey, block) }
+}
+
+/** Frame color for a chore card: group type wins, else the chore's category. */
+function frameFor(chore: Chore) {
+  return choreFrameKind(chore, choreGroupById(chore.groupId)?.type ?? null)
+}
 
 // Accordion open state: ranges we're currently in open by default, the rest
 // stay closed; a manual tap overrides the default for that range. A range
@@ -371,47 +380,20 @@ function claimOwner(claim: Claim | null): { name: string; photoURL: string | nul
   return c ? { name: c.name, photoURL: c.photoURL || null } : null
 }
 
-// unassigned one-off and recurring chores occurring today are claimable by any kid
-const claimableChores = computed(() =>
-  chores.value.filter((c) => isClaimableOn(c, now.value, claims.value, claimIdFor, weekStartsOn.value, timePeriods.value, now.value)),
-)
+// claimable chores occurring today that THIS child is eligible to claim
+// (restricted claimables are invisible to non-eligible children)
+const claimableChores = computed(() => {
+  if (!child.value) return []
+  const childId = child.value.id
+  return chores.value.filter((c) => isClaimableOn(c, now.value, claims.value, claimIdFor, weekStartsOn.value, timePeriods.value, now.value, childId))
+})
 
 function claimDeadline(chore: Chore): Date | null {
   return chore.noDeadline ? null : deadlineFor(chore, now.value, weekStartsOn.value, timePeriods.value)
 }
 
-const cleaningSections = computed(() => {
-  if (!child.value) return []
-  return cleaningSectionsForDate(todayStr.value, cleaningDays.value, rooms.value, tasks.value)
-})
-
-function isPreAssigned(task: ClaimableItem) {
-  return !!task.assigneeId && task.assigneeId === child.value?.id
-}
-
-function isAssignedToOther(task: ClaimableItem) {
-  return !!task.assigneeId && task.assigneeId !== child.value?.id
-}
-
-function assignedChild(task: ClaimableItem): Child | null {
-  return children.value.find((c) => c.id === task.assigneeId) || null
-}
-
-// card state helpers for claimable tasks
+// card state helpers for claimable chores
 function taskCardProps(task: ClaimableItem) {
-  if (task.assigneeId) {
-    const claim = claimFor(task)
-    const mine = isPreAssigned(task)
-    const assignee = isParentAssignee(task.assigneeId)
-      ? parentAssigneeDisplay(task.assigneeId, familyMembers.value)
-      : assignedChild(task)
-    return {
-      completed: !!claim?.completed,
-      claimedByName: assignee?.name || null,
-      claimedByPhoto: assignee?.photoURL || null,
-      disabled: !mine && !isAdminMode.value,
-    }
-  }
   const claim = claimFor(task)
   const mine = !!(claim && child.value && claim.childId === child.value.id)
   const owner = claimOwner(claim)
@@ -424,7 +406,6 @@ function taskCardProps(task: ClaimableItem) {
 }
 
 function canUnclaim(task: ClaimableItem) {
-  if (isPreAssigned(task)) return false
   const claim = claimFor(task)
   if (!claim || claim.completed) return false
   const mine = child.value && claim.childId === child.value.id
@@ -439,35 +420,6 @@ function unclaimLabel(task: ClaimableItem) {
 
 async function onTaskTap(task: ClaimableItem) {
   if (!child.value) return
-  if (isAssignedToOther(task)) {
-    if (!isAdminMode.value) return
-    return
-  }
-  if (isPreAssigned(task)) {
-    const claim = claimFor(task)
-    if (!claim) {
-      const childId = child.value.id
-      await withPending(
-        task.id,
-        async () => {
-          await claimTask(task, childId, claimDateStr(task))
-          await completeClaim(task, claimDateStr(task))
-        },
-        () => burst.value?.fire(CONFETTI_MODE.CONFETTI),
-      )
-      return
-    }
-    if (claim.completed) {
-      await withPending(task.id, () => uncompleteClaim(task, claimDateStr(task)), () => {})
-    } else {
-      await withPending(
-        task.id,
-        () => completeClaim(task, claimDateStr(task)),
-        () => burst.value?.fire(CONFETTI_MODE.CONFETTI),
-      )
-    }
-    return
-  }
   const claim = claimFor(task)
   if (!claim) {
     const childId = child.value.id
@@ -610,37 +562,99 @@ async function onTaskUnclaim(task: ClaimableItem) {
               <Icon :icon="isGroupOpen(group) ? 'mdi:chevron-up' : 'mdi:chevron-down'" class="w-5 h-5 text-amber-700 shrink-0" />
             </button>
             <div v-if="isGroupOpen(group)" class="flex flex-col gap-3 p-3">
-              <ChoreCard
-                v-for="entry in group.entries"
-                :key="entry.chore.id"
-                :name="entry.chore.name"
-                :icon-name="entry.chore.iconName"
-                :photo-url="entry.chore.photoURL"
-                :video-url="entry.chore.videoURL"
-                :video-thumb-url="entry.chore.videoThumbURL"
-                :deadline="entry.deadline"
-                :completed="entry.completed"
-                :pending="isPending(entry.chore.id)"
-                :late="entry.late"
-                :overdue="entry.overdue"
-                :disabled="!group.started"
-                :oneoff="entry.chore.kind === CHORE_KIND.ONEOFF"
-                :bonus-cents="choreCardBonus(entry)"
-                :mystery-bonus="isJackpot(entry.chore) && !entry.completed"
-                :variant="CARD_VARIANT.CHORE"
-                :editable="isAdminMode"
-                @toggle="toggleChore(entry)"
-                @edit="openChoreEdit(entry.chore)"
-                @photo-click="lightboxSrc = entry.chore.photoURL || null"
-                @video-click="lightboxVideoSrc = entry.chore.videoURL || null"
-              />
+              <template v-for="block in group.blocks" :key="block.type === 'group' ? block.groupId : block.entry.chore.id">
+                <ChoreCard
+                  v-if="block.type === 'chore'"
+                  :name="block.entry.chore.name"
+                  :icon-name="block.entry.chore.iconName"
+                  :photo-url="block.entry.chore.photoURL"
+                  :video-url="block.entry.chore.videoURL"
+                  :video-thumb-url="block.entry.chore.videoThumbURL"
+                  :deadline="block.entry.deadline"
+                  :completed="block.entry.completed"
+                  :pending="isPending(block.entry.chore.id)"
+                  :late="block.entry.late"
+                  :overdue="block.entry.overdue"
+                  :disabled="!group.started"
+                  :oneoff="block.entry.chore.kind === CHORE_KIND.ONEOFF"
+                  :frame="frameFor(block.entry.chore)"
+                  :bonus-cents="choreCardBonus(block.entry)"
+                  :mystery-bonus="isJackpot(block.entry.chore) && !block.entry.completed"
+                  :variant="CARD_VARIANT.CHORE"
+                  :editable="isAdminMode"
+                  @toggle="toggleChore(block.entry)"
+                  @edit="openChoreEdit(block.entry.chore)"
+                  @photo-click="lightboxSrc = block.entry.chore.photoURL || null"
+                  @video-click="lightboxVideoSrc = block.entry.chore.videoURL || null"
+                />
+                <!-- nested chore-group accordion inside this time slot -->
+                <div
+                  v-else
+                  class="rounded-2xl border-2 overflow-hidden"
+                  :class="CHORE_GROUP_ACCENT[choreGroupById(block.groupId)?.type ?? 'tidy'].border"
+                >
+                  <button
+                    type="button"
+                    @click="toggleNestedGroup(group.key, block)"
+                    class="w-full flex items-center gap-2 px-3 py-2.5 transition-colors cursor-pointer"
+                    :class="CHORE_GROUP_ACCENT[choreGroupById(block.groupId)?.type ?? 'tidy'].header"
+                    :aria-expanded="isNestedGroupOpen(group.key, block)"
+                  >
+                    <span class="font-extrabold text-amber-900">{{ choreGroupById(block.groupId)?.name || 'Group' }}</span>
+                    <span
+                      class="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
+                      :class="CHORE_GROUP_ACCENT[choreGroupById(block.groupId)?.type ?? 'tidy'].chip"
+                    >
+                      {{ choreGroupById(block.groupId)?.type }}
+                    </span>
+                    <span
+                      v-if="block.totalCount > 0 && block.doneCount === block.totalCount"
+                      class="ml-auto shrink-0 bg-green-500 text-white p-1 rounded-full flex items-center justify-center"
+                      aria-label="All done"
+                    >
+                      <Icon icon="mdi:check" class="w-3.5 h-3.5" />
+                    </span>
+                    <span v-else class="ml-auto shrink-0 bg-white border border-amber-200 text-amber-600 text-xs font-bold px-2 py-0.5 rounded-full">
+                      {{ block.doneCount }} / {{ block.totalCount }} done
+                    </span>
+                    <Icon :icon="isNestedGroupOpen(group.key, block) ? 'mdi:chevron-up' : 'mdi:chevron-down'" class="w-5 h-5 text-amber-700 shrink-0" />
+                  </button>
+                  <div v-if="isNestedGroupOpen(group.key, block)" class="flex flex-col gap-3 p-3">
+                    <ChoreCard
+                      v-for="entry in block.entries"
+                      :key="entry.chore.id"
+                      :name="entry.chore.name"
+                      :icon-name="entry.chore.iconName"
+                      :photo-url="entry.chore.photoURL"
+                      :video-url="entry.chore.videoURL"
+                      :video-thumb-url="entry.chore.videoThumbURL"
+                      :deadline="entry.deadline"
+                      :completed="entry.completed"
+                      :pending="isPending(entry.chore.id)"
+                      :late="entry.late"
+                      :overdue="entry.overdue"
+                      :disabled="!group.started"
+                      :oneoff="entry.chore.kind === CHORE_KIND.ONEOFF"
+                      :frame="frameFor(entry.chore)"
+                      :bonus-cents="choreCardBonus(entry)"
+                      :mystery-bonus="isJackpot(entry.chore) && !entry.completed"
+                      :variant="CARD_VARIANT.CHORE"
+                      :editable="isAdminMode"
+                      @toggle="toggleChore(entry)"
+                      @edit="openChoreEdit(entry.chore)"
+                      @photo-click="lightboxSrc = entry.chore.photoURL || null"
+                      @video-click="lightboxVideoSrc = entry.chore.videoURL || null"
+                    />
+                  </div>
+                </div>
+              </template>
             </div>
           </div>
         </section>
 
-        <!-- right: claimable tasks -->
+        <!-- right: claimable chores -->
         <section class="flex flex-col gap-6 min-w-0">
-          <div v-if="!choresLoading && !tasksLoading && (claimableChores.length > 0 || cleaningSections.length === 0)" class="flex flex-col gap-3">
+          <div v-if="!choresLoading" class="flex flex-col gap-3">
             <h2 class="heading-section">Extra chores</h2>
             <EmptyState
               v-if="claimableChores.length === 0"
@@ -660,6 +674,7 @@ async function onTaskUnclaim(task: ClaimableItem) {
               :mystery-bonus="isJackpot(task) && !claimFor(task)?.completed"
               :oneoff="task.kind === CHORE_KIND.ONEOFF"
               :deadline="claimDeadline(task)"
+              :frame="frameFor(task)"
               :variant="CARD_VARIANT.TASK"
               v-bind="taskCardProps(task)"
               :pending="isPending(task.id)"
@@ -673,32 +688,6 @@ async function onTaskUnclaim(task: ClaimableItem) {
               @unassign="onTaskUnclaim(task)"
             />
           </div>
-
-          <div v-for="section in cleaningSections" :key="section.room.id" class="flex flex-col gap-3">
-            <h2 class="text-lg font-bold text-sky-800">🧹 {{ section.room.name }}</h2>
-            <ChoreCard
-              v-for="task in section.tasks"
-              :key="task.id"
-              :name="task.name"
-              :icon-name="task.iconName"
-              :photo-url="task.photoURL"
-              :video-url="task.videoURL"
-              :video-thumb-url="task.videoThumbURL"
-              :category-dot="taskCategory(task)"
-              :variant="CARD_VARIANT.TASK"
-              v-bind="taskCardProps(task)"
-              :pending="isPending(task.id)"
-              :can-unassign="canUnclaim(task)"
-              :unassign-label="unclaimLabel(task)"
-              :editable="isAdminMode"
-              @toggle="onTaskTap(task)"
-              @edit="openTaskEdit(task)"
-              @photo-click="lightboxSrc = task.photoURL || null"
-              @video-click="lightboxVideoSrc = task.videoURL || null"
-              @unassign="onTaskUnclaim(task)"
-            />
-          </div>
-
         </section>
       </div>
     </main>
@@ -716,7 +705,6 @@ async function onTaskUnclaim(task: ClaimableItem) {
 
     <ChoreFormDialog
       :open="editDialogOpen"
-      :kind="editDialogKind"
       :item="editingItem"
       @close="editDialogOpen = false"
     />

@@ -8,9 +8,7 @@
 // Output shape:
 //   { familyId, weekStartsOn, timePeriods,
 //     children: [ { id, name, order, ... } ],
-//     chores:   [ { id, ... } ],
-//     tasks:    [ { id, ... } ],   // cleaning tasks (may carry assigneeId)
-//     rooms:    [ { id, name, order } ] }
+//     chores:   [ { id, ... } ] }
 
 import { db } from './bible-db.mjs'
 
@@ -37,11 +35,9 @@ if (!familySnap.exists) {
 }
 const family = familySnap.data()
 
-const [childrenSnap, choresSnap, tasksSnap, roomsSnap] = await Promise.all([
+const [childrenSnap, choresSnap] = await Promise.all([
   familyRef.collection('children').get(),
   familyRef.collection('chores').get(),
-  familyRef.collection('tasks').get(),
-  familyRef.collection('rooms').get(),
 ])
 
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0)
@@ -54,8 +50,6 @@ console.log(
       timePeriods: plain(family.timePeriods ?? []),
       children: childrenSnap.docs.map((d) => ({ id: d.id, ...plain(d.data()) })).sort(byOrder),
       chores: choresSnap.docs.map((d) => ({ id: d.id, ...plain(d.data()) })).sort(byOrder),
-      tasks: tasksSnap.docs.map((d) => ({ id: d.id, ...plain(d.data()) })).sort(byOrder),
-      rooms: roomsSnap.docs.map((d) => ({ id: d.id, ...plain(d.data()) })).sort(byOrder),
     },
     null,
     2,

@@ -10,18 +10,14 @@ import PhotoLightbox from '../components/PhotoLightbox.vue'
 import CountdownLabel from '../components/CountdownLabel.vue'
 import ConfettiBurst from '../components/ConfettiBurst.vue'
 import AddChildTile from '../components/AddChildTile.vue'
-import { FORM_KIND, type FormKind, type ConfettiMode } from '../lib/constants'
-import type { ChoreFormPayload, Child, Room } from '../types/firebase'
+import type { ConfettiMode } from '../lib/constants'
+import type { ChoreFormPayload, Child } from '../types/firebase'
 
 const dummyChildren = [
   { id: 'c1', name: 'Hadassah' },
   { id: 'c2', name: 'Samuel' },
   { id: 'c3', name: 'River' },
 ] as unknown as Child[]
-const dummyRooms = [
-  { id: 'r1', name: 'Kitchen' },
-  { id: 'r2', name: 'Living Room' },
-] as unknown as Room[]
 
 const icon = ref('mdi:broom')
 const photoFile = ref<Blob | null>(null)
@@ -29,8 +25,6 @@ const videoFile = ref<Blob | null>(null)
 
 const lightboxOpen = ref(false)
 const confettiRef = ref<{ fire: (mode?: ConfettiMode) => void } | null>(null)
-
-const formKind = ref<FormKind>(FORM_KIND.RECURRING_CHORE)
 
 function onFormSubmit(data: ChoreFormPayload) {
   console.log('form submit', data)
@@ -148,22 +142,8 @@ function onUnassign() {
 
     <section class="flex flex-col gap-3 bg-white rounded-2xl p-6 shadow">
       <h2 class="text-xl font-bold text-amber-800">ChoreForm</h2>
-      <div class="flex gap-2 flex-wrap">
-        <button
-          v-for="k in ([FORM_KIND.RECURRING_CHORE, FORM_KIND.ONEOFF_CHORE, FORM_KIND.CLEANING_TASK] as FormKind[])"
-          :key="k"
-          @click="formKind = k"
-          class="px-3 py-1.5 rounded-full border-2 font-medium cursor-pointer"
-          :class="formKind === k ? 'border-amber-500 bg-amber-100' : 'border-amber-200'"
-        >
-          {{ k }}
-        </button>
-      </div>
       <ChoreForm
-        :key="formKind"
-        :kind="formKind"
         :children="dummyChildren"
-        :rooms="dummyRooms"
         @submit="onFormSubmit"
         @cancel="() => {}"
       />

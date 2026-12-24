@@ -1,0 +1,56 @@
+name: Create tidy groups
+
+# Idempotently create tidy-type chore groups by name (Sarah's app maps each
+# room to one tidy group; see scripts/tidy-groups-create.mjs). Existing
+# same-name tidy groups are reused. The result JSON ([{name, groupId}]) is
+# base64-encoded in the log — decode with: base64 -d
+#   gh workflow run tidy-groups-create.yml -f payload='{"names":["…"]}' [-f family_id=<id>] [-f dry_run=true]
+
+on:
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: 'Payload JSON: {"names":["Girls Bathroom","Boys Bedroom"]}'
+        required: true
+        type: string
+      family_id:
+        description: 'Family document id (leave empty for the only family)'
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: 'Preview only — write nothing'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      - name: Create tidy groups
+        run: |
+          args=""
+          if [ -n "${{ inputs.family_id }}" ]; then
+            args="${{ inputs.family_id }}"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            args="$args --dry-run"
+          fi
+          node scripts/tidy-groups-create.mjs $args | base64 -w 76
+        env:
+          TIDY_GROUPS_JSON: ${{ inputs.payload }}

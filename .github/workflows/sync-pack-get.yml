@@ -1,0 +1,42 @@
+name: Get sync pack
+
+# Print the family's sync pack — child ids and time-period ids that
+# Sarah's app keys everything by (see scripts/sync-pack-get.mjs). Re-run
+# whenever the family changes (e.g. a new child is added in Chorgi).
+# The JSON is base64-encoded in the log — decode with: base64 -d
+#   gh workflow run sync-pack-get.yml [-f family_id=<id>]
+
+on:
+  workflow_dispatch:
+    inputs:
+      family_id:
+        description: 'Family document id (leave empty for the only family)'
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      - name: Get sync pack
+        run: |
+          args=""
+          if [ -n "${{ inputs.family_id }}" ]; then
+            args="${{ inputs.family_id }}"
+          fi
+          node scripts/sync-pack-get.mjs $args | base64 -w 76

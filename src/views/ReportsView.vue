@@ -5,8 +5,6 @@ import AppHeader from '../components/AppHeader.vue'
 import { family } from '../composables/useFamily'
 import { children } from '../composables/useChildren'
 import { chores } from '../composables/useChores'
-import { tasks } from '../composables/useTasks'
-import { rooms, cleaningDays } from '../composables/useCleaning'
 import {
   completions,
   claims,
@@ -19,7 +17,7 @@ import { occursOn, deadlineFor, startsAt } from '../lib/recurrence'
 import { timePeriods } from '../composables/useTimePeriods'
 import { CHORE_KIND, WEEK_START_SUNDAY } from '../lib/constants'
 import { DATE_FORMAT, formatCents } from '../lib/format'
-import { claimKeyFor, isClaimableOn } from '../lib/chore-utils'
+import { claimKeyFor, isClaimableOn, isClaimableChore } from '../lib/chore-utils'
 
 const weekStartsOn = computed(() => family.value?.weekStartsOn ?? WEEK_START_SUNDAY)
 const now = new Date()
@@ -61,6 +59,7 @@ const reportData = computed(() => {
     // --- Assigned chores ---
     const assignedChores = chores.value.filter((chore) => {
       if (chore.active === false) return false
+      if (isClaimableChore(chore)) return false
       if (!(chore.assigneeIds || []).includes(child.id)) return false
       if (!occursOn(chore, date)) return false
       const start = startsAt(chore, date, timePeriods.value)
@@ -125,55 +124,11 @@ const reportData = computed(() => {
       })
       .filter((e) => e.claimedByMe)
 
-    // --- Cleaning tasks ---
-    const day = cleaningDays.value[dateStr]
-    const roomIds = day?.roomIds || []
-    const cleaningTasks = roomIds.flatMap((roomId) =>
-      tasks.value
-        .filter((t) => t.kind === CHORE_KIND.CLEANING && t.roomId === roomId)
-        .map((task) => {
-          const room = rooms.value.find((r) => r.id === roomId)
-          const claimId = claimIdFor(task, dateStr)
-          const claim = claims.value[claimId]
-          const isMine = claim?.childId === child.id
-          if (task.assigneeId) {
-            return {
-              id: task.id,
-              name: task.name,
-              iconName: task.iconName,
-              kind: CHORE_KIND.CLEANING,
-              roomName: room?.name || '',
-              claimed: true,
-              claimedByMe: task.assigneeId === child.id,
-              claimedByName: childName(task.assigneeId),
-              completed: task.assigneeId === child.id ? !!claim?.completed : null,
-              bonusCents: task.bonusCents || null,
-            }
-          }
-          return {
-            id: task.id,
-            name: task.name,
-            iconName: task.iconName,
-            kind: CHORE_KIND.CLEANING,
-            roomName: room?.name || '',
-            claimed: !!claim,
-            claimedByMe: isMine,
-            claimedByName: claim ? childName(claim.childId) : null,
-            completed: isMine ? !!claim?.completed : null,
-            bonusCents: task.bonusCents || null,
-          }
-        })
-        .filter((e) => e.claimedByMe),
-    )
-
     const bonusEarned =
       choreEntries
         .filter((e) => e.completed && e.bonusCents)
         .reduce((sum, e) => sum + (e.bonusCents || 0), 0) +
       oneoffEntries
-        .filter((e) => e.claimedByMe && e.completed && e.bonusCents)
-        .reduce((sum, e) => sum + (e.bonusCents || 0), 0) +
-      cleaningTasks
         .filter((e) => e.claimedByMe && e.completed && e.bonusCents)
         .reduce((sum, e) => sum + (e.bonusCents || 0), 0)
 
@@ -181,7 +136,6 @@ const reportData = computed(() => {
       child,
       choreEntries,
       oneoffEntries,
-      cleaningTasks,
       lateCount,
       overdueCount,
       missedCount,
@@ -299,31 +253,9 @@ const reportData = computed(() => {
           </div>
         </div>
 
-        <!-- Cleaning tasks -->
-        <div v-if="report.cleaningTasks.length > 0" class="flex flex-col gap-2">
-          <h3 class="text-sm font-bold text-amber-700 uppercase tracking-wide">🧹 Cleaning</h3>
-          <div v-for="entry in report.cleaningTasks" :key="entry.id" class="flex items-center gap-3 bg-amber-50 rounded-xl px-4 py-2">
-            <span
-              class="w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
-              :class="entry.claimedByMe && entry.completed ? 'bg-green-500 text-white' : entry.claimedByMe ? 'border-2 border-amber-400 text-transparent' : 'bg-stone-200 text-stone-400'"
-            >✓</span>
-            <span class="font-medium flex-1" :class="entry.claimedByMe ? 'text-amber-900' : 'text-stone-400'">
-              {{ entry.name }}
-              <span class="text-xs text-amber-500 font-normal ml-1">{{ entry.roomName }}</span>
-            </span>
-            <span v-if="!entry.claimed && !entry.claimedByMe" class="text-xs font-bold text-stone-400 bg-stone-100 rounded-full px-2 py-0.5">unclaimed</span>
-            <span v-else-if="!entry.claimedByMe" class="text-xs font-bold text-stone-500 bg-stone-100 rounded-full px-2 py-0.5">{{ entry.claimedByName }}</span>
-            <span v-else-if="entry.completed" class="text-xs font-bold text-green-600 bg-green-100 rounded-full px-2 py-0.5">done</span>
-            <span v-else class="text-xs font-bold text-amber-600 bg-amber-100 rounded-full px-2 py-0.5">claimed</span>
-            <span v-if="entry.bonusCents" class="badge-sm text-amber-700 bg-amber-100">
-              + ${{ formatCents(entry.bonusCents) }}
-            </span>
-          </div>
-        </div>
-
         <!-- Empty state for this child -->
         <div
-          v-if="report.choreEntries.length === 0 && report.oneoffEntries.length === 0 && report.cleaningTasks.length === 0"
+          v-if="report.choreEntries.length === 0 && report.oneoffEntries.length === 0"
           class="text-center py-4"
         >
           <p class="text-amber-400 text-sm">Nothing assigned or claimable on this day.</p>

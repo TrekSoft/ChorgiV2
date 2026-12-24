@@ -1,144 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { taskCategory, roomCategoriesFor, normalizeRoomCategories, includedCategories, cleaningSectionsForDate, claimKeyFor, isClaimableOn } from './chore-utils'
-import { CHORE_KIND, CLEANING_CATEGORY, RECURRENCE_TYPE } from './constants'
-import type { Task, Room, CleaningDay, Chore } from '../types/firebase'
-
-function makeTask(overrides: Partial<Task>): Task {
-  return {
-    id: 't1',
-    kind: CHORE_KIND.CLEANING,
-    name: 'Task',
-    roomId: 'r1',
-    order: 0,
-    ...overrides,
-  } as Task
-}
-
-const rooms: Room[] = [
-  { id: 'r1', name: 'Kitchen', order: 0 },
-  { id: 'r2', name: 'Bathroom', order: 1 },
-]
-
-const tasks: Task[] = [
-  makeTask({ id: 't-tidy', name: 'Tidy counters', roomId: 'r1', category: CLEANING_CATEGORY.TIDY }),
-  makeTask({ id: 't-clean', name: 'Wipe counters', roomId: 'r1', category: CLEANING_CATEGORY.CLEAN }),
-  makeTask({ id: 't-deep', name: 'Scrub oven', roomId: 'r1', category: CLEANING_CATEGORY.DEEP }),
-  makeTask({ id: 't-legacy', name: 'Legacy task', roomId: 'r1' }),
-  makeTask({ id: 't-r2', name: 'Scrub tub', roomId: 'r2', category: CLEANING_CATEGORY.DEEP }),
-]
-
-describe('taskCategory', () => {
-  it('returns the task category when set', () => {
-    expect(taskCategory(tasks[1])).toBe(CLEANING_CATEGORY.CLEAN)
-  })
-
-  it('defaults to tidy when missing', () => {
-    expect(taskCategory(tasks[3])).toBe(CLEANING_CATEGORY.TIDY)
-  })
-})
-
-describe('roomCategoriesFor', () => {
-  it('returns the individually selected categories for the room', () => {
-    const day = { id: 'd1', roomIds: ['r1'], roomCategories: { r1: [CLEANING_CATEGORY.CLEAN] } } as CleaningDay
-    expect(roomCategoriesFor(day, 'r1')).toEqual([CLEANING_CATEGORY.CLEAN])
-  })
-
-  it('expands a legacy single category to the old cumulative set', () => {
-    const day = { id: 'd1', roomIds: ['r1'], roomCategories: { r1: CLEANING_CATEGORY.DEEP } } as CleaningDay
-    expect(roomCategoriesFor(day, 'r1')).toEqual([
-      CLEANING_CATEGORY.TIDY,
-      CLEANING_CATEGORY.CLEAN,
-      CLEANING_CATEGORY.DEEP,
-    ])
-  })
-
-  it('defaults to [tidy] when missing', () => {
-    expect(roomCategoriesFor({ id: 'd1', roomIds: ['r1'] } as CleaningDay, 'r1')).toEqual([CLEANING_CATEGORY.TIDY])
-    expect(roomCategoriesFor(undefined, 'r1')).toEqual([CLEANING_CATEGORY.TIDY])
-  })
-})
-
-describe('normalizeRoomCategories', () => {
-  it('keeps an array in canonical order and drops unknowns', () => {
-    expect(normalizeRoomCategories([CLEANING_CATEGORY.DEEP, CLEANING_CATEGORY.TIDY])).toEqual([
-      CLEANING_CATEGORY.TIDY,
-      CLEANING_CATEGORY.DEEP,
-    ])
-  })
-
-  it('defaults an empty array to [tidy]', () => {
-    expect(normalizeRoomCategories([])).toEqual([CLEANING_CATEGORY.TIDY])
-    expect(normalizeRoomCategories(undefined)).toEqual([CLEANING_CATEGORY.TIDY])
-  })
-})
-
-describe('includedCategories', () => {
-  it('is cumulative: tidy < clean < deep', () => {
-    expect(includedCategories(CLEANING_CATEGORY.TIDY)).toEqual([CLEANING_CATEGORY.TIDY])
-    expect(includedCategories(CLEANING_CATEGORY.CLEAN)).toEqual([CLEANING_CATEGORY.TIDY, CLEANING_CATEGORY.CLEAN])
-    expect(includedCategories(CLEANING_CATEGORY.DEEP)).toEqual([
-      CLEANING_CATEGORY.TIDY,
-      CLEANING_CATEGORY.CLEAN,
-      CLEANING_CATEGORY.DEEP,
-    ])
-  })
-})
-
-describe('cleaningSectionsForDate', () => {
-  const dateStr = '2026-08-28'
-
-  it('returns [] when the date is not a cleaning day', () => {
-    expect(cleaningSectionsForDate(dateStr, {}, rooms, tasks)).toEqual([])
-  })
-
-  it('tidy day includes only tidy tasks (legacy tasks count as tidy)', () => {
-    const days = { [dateStr]: { id: dateStr, roomIds: ['r1'] } as CleaningDay }
-    const sections = cleaningSectionsForDate(dateStr, days, rooms, tasks)
-    expect(sections).toHaveLength(1)
-    expect(sections[0].tasks.map((t) => t.id)).toEqual(['t-tidy', 't-legacy'])
-  })
-
-  it('clean day includes tidy + clean tasks, grouped by category', () => {
-    const days = {
-      [dateStr]: { id: dateStr, roomIds: ['r1'], roomCategories: { r1: CLEANING_CATEGORY.CLEAN } } as CleaningDay,
-    }
-    const sections = cleaningSectionsForDate(dateStr, days, rooms, tasks)
-    expect(sections[0].tasks.map((t) => t.id)).toEqual(['t-tidy', 't-legacy', 't-clean'])
-  })
-
-  it('deep day includes all categories, grouped tidy → clean → deep', () => {
-    const days = {
-      [dateStr]: { id: dateStr, roomIds: ['r1'], roomCategories: { r1: CLEANING_CATEGORY.DEEP } } as CleaningDay,
-    }
-    const sections = cleaningSectionsForDate(dateStr, days, rooms, tasks)
-    expect(sections[0].tasks.map((t) => t.id)).toEqual(['t-tidy', 't-legacy', 't-clean', 't-deep'])
-  })
-
-  it('omits rooms whose included categories have no tasks', () => {
-    const days = { [dateStr]: { id: dateStr, roomIds: ['r2'] } as CleaningDay } // r2 only has a deep task
-    expect(cleaningSectionsForDate(dateStr, days, rooms, tasks)).toEqual([])
-  })
-
-  it('individually selected clean-only includes clean tasks but not tidy', () => {
-    const days = {
-      [dateStr]: { id: dateStr, roomIds: ['r1'], roomCategories: { r1: [CLEANING_CATEGORY.CLEAN] } } as CleaningDay,
-    }
-    const sections = cleaningSectionsForDate(dateStr, days, rooms, tasks)
-    expect(sections[0].tasks.map((t) => t.id)).toEqual(['t-clean'])
-  })
-
-  it('individually selected tidy + deep skips clean', () => {
-    const days = {
-      [dateStr]: {
-        id: dateStr,
-        roomIds: ['r1'],
-        roomCategories: { r1: [CLEANING_CATEGORY.TIDY, CLEANING_CATEGORY.DEEP] },
-      } as CleaningDay,
-    }
-    const sections = cleaningSectionsForDate(dateStr, days, rooms, tasks)
-    expect(sections[0].tasks.map((t) => t.id)).toEqual(['t-tidy', 't-legacy', 't-deep'])
-  })
-})
+import { claimKeyFor, isClaimableOn, isClaimableChore, isEligibleClaimant, choreFrameKind } from './chore-utils'
+import { CHORE_KIND, RECURRENCE_TYPE } from './constants'
+import type { Chore } from '../types/firebase'
 
 function makeChore(overrides: Partial<Chore>): Chore {
   return {
@@ -172,25 +35,76 @@ describe('claimKeyFor', () => {
   })
 })
 
+describe('isClaimableChore', () => {
+  it('honors the explicit flag either way', () => {
+    expect(isClaimableChore(makeChore({ claimable: true, assigneeIds: ['kid'] }))).toBe(true)
+    expect(isClaimableChore(makeChore({ claimable: false, assigneeIds: [] }))).toBe(false)
+  })
+
+  it('reads legacy docs by their assignees: empty = claimable, non-empty = assigned', () => {
+    expect(isClaimableChore(makeChore({ assigneeIds: [] }))).toBe(true)
+    expect(isClaimableChore(makeChore({ assigneeIds: ['kid'] }))).toBe(false)
+  })
+})
+
+describe('isEligibleClaimant', () => {
+  it('restricts a flagged claimable to its assigneeIds set', () => {
+    const chore = makeChore({ claimable: true, assigneeIds: ['kid-a'] })
+    expect(isEligibleClaimant(chore, 'kid-a')).toBe(true)
+    expect(isEligibleClaimant(chore, 'kid-b')).toBe(false)
+  })
+
+  it('leaves legacy claimables open to everyone', () => {
+    const chore = makeChore({ assigneeIds: [] })
+    expect(isEligibleClaimant(chore, 'kid-a')).toBe(true)
+    expect(isEligibleClaimant(chore, 'kid-b')).toBe(true)
+  })
+
+  it('is false for directly assigned chores', () => {
+    expect(isEligibleClaimant(makeChore({ assigneeIds: ['kid-a'] }), 'kid-a')).toBe(false)
+  })
+})
+
+describe('choreFrameKind', () => {
+  it('uses the group type for grouped chores', () => {
+    expect(choreFrameKind(makeChore({ groupId: 'g1' }), 'tidy')).toBe('tidy')
+    expect(choreFrameKind(makeChore({ groupId: 'g1' }), 'clean')).toBe('clean')
+  })
+
+  it('uses the category for ungrouped chores, defaulting to regular', () => {
+    expect(choreFrameKind(makeChore({ category: 'hygiene' }))).toBe('hygiene')
+    expect(choreFrameKind(makeChore({ category: 'regular' }))).toBe('regular')
+    expect(choreFrameKind(makeChore({}))).toBe('regular')
+  })
+})
+
 describe('isClaimableOn', () => {
   const friday = new Date(2026, 7, 28, 12)
 
-  it('includes unassigned recurring chores that occur on the day', () => {
+  it('includes legacy unassigned recurring chores that occur on the day', () => {
     const weekdays = makeChore({ recurrence: { type: RECURRENCE_TYPE.WEEKDAYS, days: [5] } })
     expect(isClaimableOn(weekdays, friday, {}, claimIdFor)).toBe(true)
     expect(isClaimableOn(weekdays, new Date(2026, 7, 27, 12), {}, claimIdFor)).toBe(false)
     expect(isClaimableOn(makeChore({ weekly: true }), friday, {}, claimIdFor)).toBe(true)
   })
 
-  it('excludes assigned and inactive chores', () => {
+  it('excludes directly assigned and inactive chores', () => {
     expect(isClaimableOn(makeChore({ weekly: true, assigneeIds: ['kid'] }), friday, {}, claimIdFor)).toBe(false)
     expect(isClaimableOn(makeChore({ weekly: true, active: false }), friday, {}, claimIdFor)).toBe(false)
   })
 
+  it('includes a flagged claimable only for eligible children', () => {
+    const chore = makeChore({ weekly: true, claimable: true, assigneeIds: ['kid-a'] })
+    expect(isClaimableOn(chore, friday, {}, claimIdFor, 0, [], null, 'kid-a')).toBe(true)
+    expect(isClaimableOn(chore, friday, {}, claimIdFor, 0, [], null, 'kid-b')).toBe(false)
+    // no child context (reports): eligibility-agnostic
+    expect(isClaimableOn(chore, friday, {}, claimIdFor)).toBe(true)
+  })
+
   it('respects the start of a daily time window when now is given', () => {
-    const morning = makeChore({ recurrence: { type: RECURRENCE_TYPE.DAILY }, timeWindow: { start: '14:00' } })
-    expect(isClaimableOn(morning, friday, {}, claimIdFor, 0, [], friday)).toBe(false)
-    expect(isClaimableOn(morning, friday, {}, claimIdFor, 0, [], new Date(2026, 7, 28, 15))).toBe(true)
+    const morning = makeChore({ claimable: true, assigneeIds: ['kid-a'], recurrence: { type: RECURRENCE_TYPE.DAILY }, timeWindow: { start: '14:00' } })
+    expect(isClaimableOn(morning, friday, {}, claimIdFor, 0, [], friday, 'kid-a')).toBe(false)
+    expect(isClaimableOn(morning, friday, {}, claimIdFor, 0, [], new Date(2026, 7, 28, 15), 'kid-a')).toBe(true)
   })
 
   it('includes dated one-offs only on their date', () => {

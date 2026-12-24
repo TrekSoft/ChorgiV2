@@ -5,8 +5,7 @@ import type {
   Timestamp,
 } from 'firebase/firestore'
 import type { ChoreKind } from '../lib/constants'
-import type { FormKind } from '../lib/constants'
-import type { CleaningCategory } from '../lib/constants'
+import type { ChoreCategory, ChoreGroupType } from '../lib/constants'
 
 // ── Primitive type aliases ──────────────────────────────────────────────────
 
@@ -97,7 +96,21 @@ export interface ChoreDoc {
   photoURL?: string | null
   videoURL?: string | null
   videoThumbURL?: string | null
+  /**
+   * Who this chore is for. Convention (see lib/chore-utils isClaimableChore):
+   * - claimable falsy → these ids are directly assigned the chore.
+   * - claimable true → these ids are the ONLY children eligible to claim it;
+   *   the chore shows as claimable for them and is invisible to everyone else.
+   * Legacy docs (no `claimable` field) with an empty array were claimable by
+   * any child; read paths treat them as claimable with all children eligible.
+   */
   assigneeIds: string[]
+  /** True when assigneeIds is an eligibility set for claiming, not a direct assignment. */
+  claimable?: boolean
+  /** regular | hygiene — missing on pre-feature docs, treated as 'regular'. */
+  category?: ChoreCategory
+  /** Chore group this chore belongs to (families/<id>/choreGroups), or null. */
+  groupId?: string | null
   weekly?: boolean
   noDeadline?: boolean
   recurrence?: RecurrencePattern | null
@@ -107,44 +120,25 @@ export interface ChoreDoc {
   bonusCents?: number
   /** When set above bonusCents, the bonus is a mystery amount decided by a jackpot wheel */
   bonusMaxCents?: number | null
-  roomId?: string
   order?: number
   active: boolean
   createdAt?: MaybeTimestamp
   updatedAt?: MaybeTimestamp
 }
 
-export interface TaskDoc {
-  kind: 'cleaning'
+/**
+ * A named grouping of chores (families/<familyId>/choreGroups). The group
+ * itself carries no assignee, time window, or recurrence — member chores
+ * keep their own. A group surfaces for a child only when that child has a
+ * chore in it.
+ */
+export interface ChoreGroupDoc {
   name: string
-  iconName?: string | null
-  photoURL?: string | null
-  videoURL?: string | null
-  videoThumbURL?: string | null
-  roomId: string
-  /** tidy | clean | deep — missing on pre-feature docs, treated as 'tidy' until migrated */
-  category?: CleaningCategory
-  order: number
-  assigneeId?: string | null
-  bonusCents?: number
+  type: ChoreGroupType
+  order?: number
+  active: boolean
+  createdAt?: MaybeTimestamp
   updatedAt?: MaybeTimestamp
-}
-
-export interface RoomDoc {
-  name: string
-  order: number
-  updatedAt?: MaybeTimestamp
-}
-
-export interface CleaningDayDoc {
-  roomIds: string[]
-  /**
-   * Per-room cleaning categories for this day. Current values are an array of
-   * individually selected categories; legacy docs hold a single category
-   * string, which reads as the old cumulative set (see normalizeRoomCategories
-   * in lib/chore-utils). Missing entries default to ['tidy'].
-   */
-  roomCategories?: Record<string, CleaningCategory | CleaningCategory[]>
 }
 
 export interface CompletionDoc {
@@ -209,15 +203,7 @@ export interface Chore extends ChoreDoc {
   id: string
 }
 
-export interface Task extends TaskDoc {
-  id: string
-}
-
-export interface Room extends RoomDoc {
-  id: string
-}
-
-export interface CleaningDay extends CleaningDayDoc {
+export interface ChoreGroup extends ChoreGroupDoc {
   id: string
 }
 
@@ -239,7 +225,7 @@ export interface PendingInvite extends PendingInviteDoc {
 
 // ── UI-level types (form payloads, display entries) ─────────────────────────
 
-/** Fields the ChoreForm reads from an existing Chore or Task for editing/prefill. */
+/** Fields the ChoreForm reads from an existing Chore for editing/prefill. */
 export interface ChoreFormInitial {
   id?: string
   name?: string
@@ -247,13 +233,14 @@ export interface ChoreFormInitial {
   photoURL?: string | null
   videoURL?: string | null
   videoThumbURL?: string | null
+  kind?: ChoreKind
   assigneeIds?: string[]
-  assigneeId?: string | null
+  claimable?: boolean
+  category?: ChoreCategory
+  groupId?: string | null
   date?: string | null
   bonusCents?: number
   bonusMaxCents?: number | null
-  roomId?: string
-  category?: CleaningCategory
   weekly?: boolean
   noDeadline?: boolean
   recurrence?: RecurrencePattern | null
@@ -261,7 +248,7 @@ export interface ChoreFormInitial {
   timePeriodId?: string | null
 }
 
-/** Payload emitted by ChoreForm on submit — covers all three form kinds. */
+/** Payload emitted by ChoreForm on submit. */
 export interface ChoreFormPayload {
   name: string
   iconName: string | null
@@ -270,8 +257,10 @@ export interface ChoreFormPayload {
   videoFile: Blob | null
   videoRemoved: boolean
   kind: ChoreKind
-  assigneeIds?: string[]
-  assigneeId?: string | null
+  assigneeIds: string[]
+  claimable: boolean
+  category: ChoreCategory
+  groupId?: string | null
   weekly?: boolean
   noDeadline?: boolean
   recurrence?: RecurrencePattern | null
@@ -280,11 +269,9 @@ export interface ChoreFormPayload {
   date?: string | null
   bonusCents?: number
   bonusMaxCents?: number | null
-  roomId?: string
-  category?: CleaningCategory
 }
 
-/** Structural type for items that can be claimed (both Chore and Task satisfy this). */
+/** Structural type for items that can be claimed (Chore satisfies this). */
 export interface ClaimableItem {
   id: string
   name: string
@@ -295,15 +282,15 @@ export interface ClaimableItem {
   videoThumbURL?: string | null
   bonusCents?: number
   bonusMaxCents?: number | null
-  assigneeId?: string | null
+  assigneeIds?: string[]
+  claimable?: boolean
   noDeadline?: boolean
   weekly?: boolean
 }
 
-/** A calendar day entry in CalendarTab. */
+/** A calendar day entry in CalendarTab (an ungrouped chore). */
 export interface ScheduleEntry {
   key: string
-  kind: FormKind
   item: Chore
   assignees: Child[]
   assignedToAll: boolean
@@ -344,9 +331,7 @@ export const familyConverter = createConverter<Family>()
 export const memberConverter = createConverter<Member>()
 export const childConverter = createConverter<Child>()
 export const choreConverter = createConverter<Chore>()
-export const taskConverter = createConverter<Task>()
-export const roomConverter = createConverter<Room>()
-export const cleaningDayConverter = createConverter<CleaningDay>()
+export const choreGroupConverter = createConverter<ChoreGroup>()
 export const completionConverter = createConverter<Completion>()
 export const claimConverter = createConverter<Claim>()
 export const inviteConverter = createConverter<InviteDoc & { id: string }>()

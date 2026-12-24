@@ -1,19 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
 import ChoreForm from './ChoreForm.vue'
 import { children } from '../composables/useChildren'
-import { rooms } from '../composables/useCleaning'
 import { upsertChore, removeChore } from '../composables/useChores'
-import { upsertTask, removeTask, type TaskUpsertData } from '../composables/useTasks'
+import { choreGroupById } from '../composables/useChoreGroups'
 import { useDialog } from '../composables/useDialog'
-import { FORM_KIND, FORM_TITLES, type FormKind } from '../lib/constants'
-import type { Chore, Task, ChoreFormPayload, ChoreFormInitial } from '../types/firebase'
+import type { Chore, ChoreFormPayload, ChoreFormInitial } from '../types/firebase'
 
 const props = withDefaults(defineProps<{
   open: boolean
-  kind: FormKind
-  item?: Chore | Task | null
+  item?: Chore | null
   prefill?: ChoreFormInitial | null
 }>(), {
   item: null,
@@ -33,10 +29,9 @@ onUnmounted(() => {
   document.body.style.overflow = ''
 })
 
-const title = computed(() => `${props.item ? 'Edit' : 'Add'} ${FORM_TITLES[props.kind]}`)
+const title = computed(() => `${props.item ? 'Edit' : 'Add'} chore`)
 const initial = computed(() => props.item || props.prefill || null)
-
-const isChore = computed(() => props.kind === FORM_KIND.RECURRING_CHORE || props.kind === FORM_KIND.ONEOFF_CHORE)
+const groupName = computed(() => choreGroupById(initial.value?.groupId)?.name ?? null)
 
 async function onSubmit(data: ChoreFormPayload) {
   saving.value = true
@@ -47,11 +42,7 @@ async function onSubmit(data: ChoreFormPayload) {
       videoURL: data.videoRemoved ? null : (props.item?.videoURL || null),
       videoThumbURL: data.videoRemoved ? null : (props.item?.videoThumbURL || null),
     }
-    if (isChore.value) {
-      await upsertChore(props.item?.id || null, payload)
-    } else {
-      await upsertTask(props.item?.id || null, payload as TaskUpsertData)
-    }
+    await upsertChore(props.item?.id || null, payload)
     emit('close')
   } catch (e) {
     console.error('Failed to save', e)
@@ -73,8 +64,7 @@ async function onDelete() {
     danger: true,
   })
   if (!ok) return
-  if (isChore.value) await removeChore(props.item.id)
-  else await removeTask(props.item.id)
+  await removeChore(props.item.id)
   emit('close')
 }
 </script>
@@ -98,10 +88,9 @@ async function onDelete() {
         </div>
         <div class="px-4 pt-3 pb-4 min-[1400px]:px-6 min-[1400px]:pt-4 min-[1400px]:pb-6 flex-1 min-h-0 flex flex-col overflow-hidden">
           <ChoreForm
-            :kind="kind"
             :initial="initial"
             :children="children"
-            :rooms="rooms"
+            :group-name="groupName"
             :saving="saving"
             @submit="onSubmit"
             @cancel="emit('close')"

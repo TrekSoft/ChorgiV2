@@ -1,0 +1,61 @@
+name: Sync cleaning day
+
+# Replace ALL clean-type chore groups in Chorgi with a fresh set for one
+# day, from Sarah's app's cleaning selections (see scripts/sync-cleaning-day.mjs
+# and the Eva contract). Destructive-replace: prior clean groups and their
+# chores are deleted; nothing from a previous sync is kept.
+#   gh workflow run sync-cleaning-day.yml -f payload='<json>' [-f family_id=<id>] [-f dry_run=true]
+# The result JSON (created group/chore ids) is base64-encoded in the log —
+# decode with: base64 -d
+
+on:
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: 'Payload JSON: {"date":"yyyy-MM-dd","groups":[{"name":"…","chores":[{"name":"…","assigneeChildIds":["…"]}]}]}'
+        required: true
+        type: string
+      family_id:
+        description: 'Family document id (leave empty for the only family)'
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: 'Preview only — print what would be deleted/created, write nothing'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      # The JSON is base64-encoded for the log: GitHub masks bare "{" and
+      # "}" in log output (they collide with fragments of the service
+      # account secret), which would otherwise corrupt the printed data.
+      - name: Sync cleaning day
+        run: |
+          args=""
+          if [ -n "${{ inputs.family_id }}" ]; then
+            args="${{ inputs.family_id }}"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            args="$args --dry-run"
+          fi
+          node scripts/sync-cleaning-day.mjs $args | base64 -w 76
+        env:
+          SYNC_CLEANING_DAY_JSON: ${{ inputs.payload }}
