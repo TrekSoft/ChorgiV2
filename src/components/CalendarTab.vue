@@ -13,7 +13,7 @@ import { chores, choresLoading } from '../composables/useChores'
 import { choreGroups } from '../composables/useChoreGroups'
 import { claims, claimIdFor, completions, completionIdFor } from '../composables/useCompletions'
 import { resolveTimeWindow, timePeriods } from '../composables/useTimePeriods'
-import { groupScheduleByTimeSlot, type ScheduleSlotGroup } from '../lib/time-groups'
+import { groupScheduleByTimeSlot, sortHygieneFirstSchedule, type ScheduleSlotGroup } from '../lib/time-groups'
 import type { Chore, ChoreGroup, Child, ScheduleEntry, ChoreFormInitial } from '../types/firebase'
 import ScheduleItem from './ScheduleItem.vue'
 import PhotoLightbox from './PhotoLightbox.vue'
@@ -202,7 +202,8 @@ interface DayGroup {
 /**
  * One day-level accordion per chore group with at least one chore visible on
  * the day, holding all of the group's chores for the day regardless of their
- * time slots. A group with no chores that day does not render.
+ * time slots (hygiene chores above regular ones, as in the time slots). A
+ * group with no chores that day does not render.
  */
 function groupsFor(day: Date): DayGroup[] {
   const entries = visibleEntriesFor(day)
@@ -211,7 +212,7 @@ function groupsFor(day: Date): DayGroup[] {
     if (group.active === false) continue
     const groupEntries = entries.filter((entry) => entry.item.groupId === group.id)
     if (groupEntries.length === 0) continue
-    result.push({ group, entries: groupEntries })
+    result.push({ group, entries: sortHygieneFirstSchedule(groupEntries) })
   }
   return result
 }
