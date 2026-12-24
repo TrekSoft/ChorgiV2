@@ -10,10 +10,14 @@
 //                                 "assigneeChildIds": ["<childId>"] },
 //                               { "name": "Wipe mirrors",
 //                                 "claimableEligibleChildIds": ["<childId>", ...],
-//                                 "photoUrl": "https://…" } ] } ] }
+//                                 "photoUrl": "https://…" },
+//                               { "name": "Restock towels",
+//                                 "unassigned": true } ] } ] }
 //
-// Each chore carries exactly one of assigneeChildIds (directly assigned) or
-// claimableEligibleChildIds (claimable by exactly those children).
+// Each chore carries exactly one assignment shape (see sync-assignment.mjs):
+// assigneeChildIds (directly assigned; child ids and/or parent ids
+// "__parent_<uid>"), claimableEligibleChildIds (claimable by exactly those
+// children), or "unassigned": true (assigned to nobody).
 //
 // Behavior is destructive-replace: ALL existing clean-type chore groups and
 // every chore in them are deleted first (clean groups are ephemeral per-day
@@ -35,6 +39,7 @@ import {
   parseArgs,
   resolveFamilyId,
   loadChildIds,
+  loadParentIds,
   assignmentFields,
   deleteRefs,
   failUsage,
@@ -75,14 +80,16 @@ for (const group of payload.groups) {
 
 const familyId = await resolveFamilyId(familyIdArg)
 const childIds = await loadChildIds(familyId)
+const parentIds = await loadParentIds(familyId)
+const validIds = { childIds, parentIds }
 
-// Resolve every chore's assignment up front (validates child ids).
+// Resolve every chore's assignment up front (validates assignee ids).
 const plan = payload.groups.map((group) => ({
   name: group.name,
   chores: group.chores.map((chore) => ({
     name: chore.name,
     photoUrl: chore.photoUrl ?? null,
-    ...assignmentFields(chore, childIds, `Chore "${chore.name}"`),
+    ...assignmentFields(chore, validIds, `Chore "${chore.name}"`),
   })),
 }))
 

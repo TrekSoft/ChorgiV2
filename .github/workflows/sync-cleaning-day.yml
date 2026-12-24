@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       payload:
-        description: 'Payload JSON: {"date":"yyyy-MM-dd","groups":[{"name":"…","chores":[{"name":"…","assigneeChildIds":["…"]}]}]}'
+        description: 'Payload JSON: {"date":"yyyy-MM-dd","groups":[{"name":"…","chores":[{"name":"…","assigneeChildIds":["<childId or __parent_<uid>>"]}]}]} — each chore carries exactly one of assigneeChildIds, claimableEligibleChildIds (children only), or "unassigned":true'
         required: true
         type: string
       family_id:
