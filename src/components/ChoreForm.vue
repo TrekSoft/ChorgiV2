@@ -3,9 +3,11 @@ import { ref, computed, watch } from 'vue'
 import { Icon } from '@iconify/vue'
 import IconPicker from './IconPicker.vue'
 import MediaUpload from './MediaUpload.vue'
+import GroupPicker from './GroupPicker.vue'
 import { CHORE_KIND, RECURRENCE_TYPE, RECURRENCE_MODE, PARENT_ASSIGNEE_PREFIX, CHORE_CATEGORY, CHORE_CATEGORY_LABELS, CHORE_FRAME_DOT_CLASS, type ChoreCategory } from '../lib/constants'
 import { dollarsToCents } from '../lib/format'
 import { timePeriods } from '../composables/useTimePeriods'
+import { choreGroups } from '../composables/useChoreGroups'
 import { currentUser } from '../composables/useAuth'
 import type { Child, ChoreFormInitial, ChoreFormPayload, RecurrencePattern, TimeWindow } from '../types/firebase'
 
@@ -18,13 +20,10 @@ const sortedTimePeriods = computed(() =>
 const props = withDefaults(defineProps<{
   initial?: ChoreFormInitial | null
   children?: Child[]
-  /** Name of the chore group this chore belongs to (display only), if any. */
-  groupName?: string | null
   saving?: boolean
 }>(), {
   initial: null,
   children: () => [],
-  groupName: null,
   saving: false,
 })
 const emit = defineEmits<{ submit: [data: ChoreFormPayload]; cancel: [] }>()
@@ -256,9 +255,9 @@ function submit() {
       <input v-model="name" type="text" class="input-field" />
     </label>
 
-    <div v-if="groupName" class="flex items-center gap-2 text-sm font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-      <Icon icon="mdi:folder-outline" class="w-5 h-5" />
-      Group: {{ groupName }}
+    <div class="flex flex-col gap-1">
+      <span class="form-label">Group <span class="form-hint">(optional)</span></span>
+      <GroupPicker v-model="groupId" :groups="choreGroups" />
     </div>
 
     <div class="flex flex-col gap-1">
