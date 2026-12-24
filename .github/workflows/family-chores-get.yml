@@ -36,4 +36,6 @@ jobs:
       # account secret), which would otherwise corrupt the printed data.
       # Decode with: base64 -d
       - name: Get family chores
-        run: node scripts/get-family-chores.mjs "${{ inputs.family_id }}" | base64 -w 76
+        run: |
+          set -o pipefail
+          node scripts/get-family-chores.mjs "${{ inputs.family_id }}" | base64 -w 76
