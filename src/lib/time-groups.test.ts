@@ -147,6 +147,20 @@ describe('groupAssignedByTimeRange', () => {
     expect(bedtime.blocks).toHaveLength(1)
     expect(bedtime.blocks[0].type).toBe('group')
   })
+
+  it('orders blocks within a range with groups at the top, ahead of earlier ungrouped chores', () => {
+    const groups = groupAssignedByTimeRange(
+      [
+        entry({ timePeriodId: 'morning' }),
+        entry({ timePeriodId: 'morning', groupId: 'g1' }),
+        entry({ timePeriodId: 'morning' }),
+      ],
+      PERIODS,
+      MORNING,
+    )
+    const morning = groups.find((g) => g.start === '07:00')!
+    expect(morning.blocks.map((b) => b.type)).toEqual(['group', 'chore', 'chore'])
+  })
 })
 
 function scheduleEntry(partial: Partial<Chore>): ScheduleEntry {
@@ -212,20 +226,30 @@ describe('groupScheduleByTimeSlot', () => {
 })
 
 describe('groupEntriesIntoBlocks', () => {
-  it('keeps first-appearance order and counts completions per group', () => {
+  it('puts group blocks first in first-appearance order, ungrouped below, and counts completions per group', () => {
     const blocks = groupEntriesIntoBlocks([
       entry({ groupId: 'g2' }),
       entry({}),
       entry({ groupId: 'g2' }, true),
       entry({ groupId: 'g1' }),
     ])
-    expect(blocks.map((b) => b.type)).toEqual(['group', 'chore', 'group'])
+    expect(blocks.map((b) => b.type)).toEqual(['group', 'group', 'chore'])
+    expect(blocks.map((b) => (b.type === 'group' ? b.groupId : null))).toEqual(['g2', 'g1', null])
     const g2 = blocks[0]
     if (g2.type === 'group') {
       expect(g2.groupId).toBe('g2')
       expect(g2.totalCount).toBe(2)
       expect(g2.doneCount).toBe(1)
     }
+  })
+
+  it('floats group blocks above ungrouped chores that came first', () => {
+    const blocks = groupEntriesIntoBlocks([
+      entry({}),
+      entry({}),
+      entry({ groupId: 'g1' }),
+    ])
+    expect(blocks.map((b) => b.type)).toEqual(['group', 'chore', 'chore'])
   })
 })
 

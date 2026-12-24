@@ -23,9 +23,9 @@ export interface TimeRangeGroup {
   started: boolean
   entries: AssignedEntry[]
   /**
-   * The same entries split into render blocks: ungrouped chores stand alone,
-   * while chores sharing a groupId collapse into one group block (in
-   * first-appearance order) that the views render as a nested accordion.
+   * The same entries split into render blocks: chores sharing a groupId
+   * collapse into one group block that the views render as a nested
+   * accordion; group blocks come first, then the ungrouped chores.
    */
   blocks: TimeBlock[]
   doneCount: number
@@ -50,30 +50,32 @@ export interface GroupBlock {
 export type TimeBlock = ChoreBlock | GroupBlock
 
 /**
- * Split entries into render blocks: ungrouped chores stand alone; chores
- * sharing a groupId collapse into a single group block placed at the first
- * member's position.
+ * Split entries into render blocks: chores sharing a groupId collapse into
+ * a single group block, and all group blocks come first (in first-appearance
+ * order among themselves); ungrouped chores stand alone below them, in
+ * their original order.
  */
 export function groupEntriesIntoBlocks(entries: AssignedEntry[]): TimeBlock[] {
-  const blocks: TimeBlock[] = []
+  const groupBlocks: GroupBlock[] = []
+  const choreBlocks: ChoreBlock[] = []
   const byGroup = new Map<string, GroupBlock>()
   for (const entry of entries) {
     const groupId = entry.chore.groupId || null
     if (!groupId) {
-      blocks.push({ type: 'chore', entry })
+      choreBlocks.push({ type: 'chore', entry })
       continue
     }
     let block = byGroup.get(groupId)
     if (!block) {
       block = { type: 'group', groupId, entries: [], doneCount: 0, totalCount: 0 }
       byGroup.set(groupId, block)
-      blocks.push(block)
+      groupBlocks.push(block)
     }
     block.entries.push(entry)
     block.totalCount += 1
     if (entry.completed) block.doneCount += 1
   }
-  return blocks
+  return [...groupBlocks, ...choreBlocks]
 }
 
 /** One ungrouped chore in a parent-schedule time slot. */
