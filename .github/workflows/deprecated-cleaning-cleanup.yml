@@ -43,7 +43,15 @@ jobs:
 
       - name: Export deprecated cleaning data
         if: inputs.mode == 'export'
-        run: node scripts/deprecated-cleaning-cleanup.mjs "${{ inputs.family_id }}" | base64 -w 76
+        run: node scripts/deprecated-cleaning-cleanup.mjs "${{ inputs.family_id }}" > deprecated-cleaning-export.json
+
+      - name: Upload export artifact
+        if: inputs.mode == 'export'
+        uses: actions/upload-artifact@v4
+        with:
+          name: deprecated-cleaning-export
+          path: deprecated-cleaning-export.json
+          retention-days: 7
 
       - name: Delete deprecated cleaning data
         if: inputs.mode == 'delete'
