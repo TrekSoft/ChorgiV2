@@ -1,6 +1,27 @@
 import { parse, format, setHours, setMinutes, setSeconds, setMilliseconds, startOfDay, endOfDay } from 'date-fns'
 import { effectiveTimeWindow } from './recurrence'
+import type { ChoreCategory } from './constants'
 import type { AssignedEntry, ScheduleEntry, TimePeriod } from '../types/firebase'
+
+/** Sort rank for the hygiene-first rule: hygiene chores rank above regular. */
+function categoryRank(category: ChoreCategory | undefined): number {
+  return category === 'hygiene' ? 0 : 1
+}
+
+/**
+ * David's app-wide ordering rule for chore lists: hygiene chores always
+ * display above regular chores. The sort is stable and ranks by category
+ * only, so entries within the same category keep their existing relative
+ * order (a missing category counts as 'regular'). Returns a new array.
+ */
+export function sortHygieneFirstAssigned(entries: AssignedEntry[]): AssignedEntry[] {
+  return [...entries].sort((a, b) => categoryRank(a.chore.category) - categoryRank(b.chore.category))
+}
+
+/** Schedule-entry twin of sortHygieneFirstAssigned (see its doc). */
+export function sortHygieneFirstSchedule(entries: ScheduleEntry[]): ScheduleEntry[] {
+  return [...entries].sort((a, b) => categoryRank(a.item.category) - categoryRank(b.item.category))
+}
 
 /** One accordion's worth of assigned chores: every entry sharing a time range. */
 export interface TimeRangeGroup {
@@ -52,8 +73,9 @@ export type TimeBlock = ChoreBlock | GroupBlock
 /**
  * Split entries into render blocks: chores sharing a groupId collapse into
  * a single group block, and all group blocks come first (in first-appearance
- * order among themselves); ungrouped chores stand alone below them, in
- * their original order.
+ * order among themselves); ungrouped chores stand alone below them. Within
+ * a group block and among the ungrouped chores alike, hygiene chores sort
+ * above regular ones (see sortHygieneFirstAssigned).
  */
 export function groupEntriesIntoBlocks(entries: AssignedEntry[]): TimeBlock[] {
   const groupBlocks: GroupBlock[] = []
@@ -75,6 +97,8 @@ export function groupEntriesIntoBlocks(entries: AssignedEntry[]): TimeBlock[] {
     block.totalCount += 1
     if (entry.completed) block.doneCount += 1
   }
+  for (const block of groupBlocks) block.entries = sortHygieneFirstAssigned(block.entries)
+  choreBlocks.sort((a, b) => categoryRank(a.entry.chore.category) - categoryRank(b.entry.chore.category))
   return [...groupBlocks, ...choreBlocks]
 }
 
@@ -141,7 +165,8 @@ export function groupScheduleEntriesIntoBlocks(entries: ScheduleEntry[]): Schedu
  * Group a day's parent-schedule entries by their unique effective time slot
  * (linked time period wins over the stored window snapshot; windowless chores
  * land in an "Anytime" slot). Slots are ordered by start time with Anytime
- * last; entries keep the order they were passed in.
+ * last; within a slot, hygiene chores sort above regular ones (see
+ * sortHygieneFirstSchedule), and the slot's blocks inherit that order.
  */
 export function groupScheduleByTimeSlot(entries: ScheduleEntry[], periods: TimePeriod[]): ScheduleSlotGroup[] {
   const byKey = new Map<string, ScheduleSlotGroup>()
@@ -164,6 +189,7 @@ export function groupScheduleByTimeSlot(entries: ScheduleEntry[], periods: TimeP
   for (const slot of byKey.values()) {
     const names = namesByKey.get(slot.key)!
     slot.name = names.size === 1 ? [...names][0] : null
+    slot.entries = sortHygieneFirstSchedule(slot.entries)
     slot.blocks = groupScheduleEntriesIntoBlocks(slot.entries)
   }
   return [...byKey.values()].sort((a, b) => {

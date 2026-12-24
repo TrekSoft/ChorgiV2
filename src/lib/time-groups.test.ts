@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupAccordionDefaultOpen, groupAssignedByTimeRange, groupEntriesIntoBlocks, groupScheduleByTimeSlot, slotAccordionDefaultOpen, timeRangeLabel } from './time-groups'
+import { groupAccordionDefaultOpen, groupAssignedByTimeRange, groupEntriesIntoBlocks, groupScheduleByTimeSlot, slotAccordionDefaultOpen, sortHygieneFirstAssigned, sortHygieneFirstSchedule, timeRangeLabel } from './time-groups'
 import type { AssignedEntry, Chore, ScheduleEntry, TimePeriod } from '../types/firebase'
 
 const PERIODS: TimePeriod[] = [
@@ -161,6 +161,26 @@ describe('groupAssignedByTimeRange', () => {
     const morning = groups.find((g) => g.start === '07:00')!
     expect(morning.blocks.map((b) => b.type)).toEqual(['group', 'chore', 'chore'])
   })
+
+  it('sorts hygiene above regular inside a slot: ungrouped rows and group block alike', () => {
+    const groups = groupAssignedByTimeRange(
+      [
+        entry({ timePeriodId: 'morning', name: 'reg-a', category: 'regular' }),
+        entry({ timePeriodId: 'morning', name: 'hyg-a', category: 'hygiene' }),
+        entry({ timePeriodId: 'morning', name: 'g-reg', category: 'regular', groupId: 'g1' }),
+        entry({ timePeriodId: 'morning', name: 'g-hyg', category: 'hygiene', groupId: 'g1' }),
+      ],
+      PERIODS,
+      MORNING,
+    )
+    const morning = groups.find((g) => g.start === '07:00')!
+    expect(morning.blocks.map((b) => b.type)).toEqual(['group', 'chore', 'chore'])
+    const block = morning.blocks[0]
+    if (block.type === 'group') {
+      expect(block.entries.map((e) => e.chore.name)).toEqual(['g-hyg', 'g-reg'])
+    }
+    expect(morning.blocks.slice(1).map((b) => (b.type === 'chore' ? b.entry.chore.name : null))).toEqual(['hyg-a', 'reg-a'])
+  })
 })
 
 function scheduleEntry(partial: Partial<Chore>): ScheduleEntry {
@@ -223,6 +243,67 @@ describe('groupScheduleByTimeSlot', () => {
   it('returns no slots for an empty day', () => {
     expect(groupScheduleByTimeSlot([], PERIODS)).toEqual([])
   })
+
+  it('sorts hygiene above regular within a slot, stable within a category', () => {
+    const slots = groupScheduleByTimeSlot(
+      [
+        scheduleEntry({ timePeriodId: 'morning', name: 'reg-a', category: 'regular' }),
+        scheduleEntry({ timePeriodId: 'morning', name: 'hyg-a', category: 'hygiene' }),
+        scheduleEntry({ timePeriodId: 'morning', name: 'reg-b', category: 'regular' }),
+        scheduleEntry({ timePeriodId: 'morning', name: 'hyg-b', category: 'hygiene' }),
+      ],
+      PERIODS,
+    )
+    const morning = slots.find((s) => s.start === '07:00')!
+    expect(morning.entries.map((e) => e.item.name)).toEqual(['hyg-a', 'hyg-b', 'reg-a', 'reg-b'])
+    expect(morning.blocks.map((b) => (b.type === 'chore' ? b.entry.item.name : null))).toEqual(['hyg-a', 'hyg-b', 'reg-a', 'reg-b'])
+  })
+
+  it('sorts hygiene above regular inside a slot group block', () => {
+    const slots = groupScheduleByTimeSlot(
+      [
+        scheduleEntry({ timePeriodId: 'morning', name: 'reg-a', category: 'regular', groupId: 'g1' }),
+        scheduleEntry({ timePeriodId: 'morning', name: 'hyg-a', category: 'hygiene', groupId: 'g1' }),
+        scheduleEntry({ timePeriodId: 'morning', name: 'reg-b', category: 'regular', groupId: 'g1' }),
+      ],
+      PERIODS,
+    )
+    const morning = slots.find((s) => s.start === '07:00')!
+    const block = morning.blocks[0]
+    expect(block.type).toBe('group')
+    if (block.type === 'group') {
+      expect(block.entries.map((e) => e.item.name)).toEqual(['hyg-a', 'reg-a', 'reg-b'])
+    }
+  })
+})
+
+describe('sortHygieneFirstAssigned / sortHygieneFirstSchedule', () => {
+  it('puts hygiene above regular, stable within a category, missing category counts as regular', () => {
+    const sorted = sortHygieneFirstAssigned([
+      entry({ name: 'reg-a', category: 'regular' }),
+      entry({ name: 'hyg-a', category: 'hygiene' }),
+      entry({ name: 'plain' }),
+      entry({ name: 'hyg-b', category: 'hygiene' }),
+      entry({ name: 'reg-b', category: 'regular' }),
+    ])
+    expect(sorted.map((e) => e.chore.name)).toEqual(['hyg-a', 'hyg-b', 'reg-a', 'plain', 'reg-b'])
+  })
+
+  it('does not mutate the input array', () => {
+    const input = [entry({ name: 'reg', category: 'regular' }), entry({ name: 'hyg', category: 'hygiene' })]
+    sortHygieneFirstAssigned(input)
+    expect(input.map((e) => e.chore.name)).toEqual(['reg', 'hyg'])
+  })
+
+  it('applies the same rule to schedule entries', () => {
+    const sorted = sortHygieneFirstSchedule([
+      scheduleEntry({ name: 'reg-a', category: 'regular' }),
+      scheduleEntry({ name: 'hyg-a', category: 'hygiene' }),
+      scheduleEntry({ name: 'hyg-b', category: 'hygiene' }),
+      scheduleEntry({ name: 'reg-b', category: 'regular' }),
+    ])
+    expect(sorted.map((e) => e.item.name)).toEqual(['hyg-a', 'hyg-b', 'reg-a', 'reg-b'])
+  })
 })
 
 describe('groupEntriesIntoBlocks', () => {
@@ -250,6 +331,31 @@ describe('groupEntriesIntoBlocks', () => {
       entry({ groupId: 'g1' }),
     ])
     expect(blocks.map((b) => b.type)).toEqual(['group', 'chore', 'chore'])
+  })
+
+  it('sorts hygiene above regular among the ungrouped chores, stable within a category', () => {
+    const blocks = groupEntriesIntoBlocks([
+      entry({ name: 'reg-a', category: 'regular' }),
+      entry({ name: 'hyg-a', category: 'hygiene' }),
+      entry({ name: 'reg-b', category: 'regular' }),
+      entry({ name: 'hyg-b', category: 'hygiene' }),
+    ])
+    expect(blocks.map((b) => (b.type === 'chore' ? b.entry.chore.name : null))).toEqual(['hyg-a', 'hyg-b', 'reg-a', 'reg-b'])
+  })
+
+  it('sorts hygiene above regular inside a group block', () => {
+    const blocks = groupEntriesIntoBlocks([
+      entry({ name: 'reg-a', category: 'regular', groupId: 'g1' }),
+      entry({ name: 'hyg-a', category: 'hygiene', groupId: 'g1' }),
+      entry({ name: 'reg-b', category: 'regular', groupId: 'g1' }),
+      entry({ name: 'hyg-b', category: 'hygiene', groupId: 'g1' }),
+    ])
+    expect(blocks).toHaveLength(1)
+    const block = blocks[0]
+    expect(block.type).toBe('group')
+    if (block.type === 'group') {
+      expect(block.entries.map((e) => e.chore.name)).toEqual(['hyg-a', 'hyg-b', 'reg-a', 'reg-b'])
+    }
   })
 })
 
