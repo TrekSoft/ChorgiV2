@@ -43,6 +43,7 @@ jobs:
 
       - name: Sync tidy task
         run: |
+          set -o pipefail
           args=""
           if [ -n "${{ inputs.family_id }}" ]; then
             args="${{ inputs.family_id }}"

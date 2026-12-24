@@ -45,6 +45,7 @@ jobs:
 
       - name: Delete tidy group
         run: |
+          set -o pipefail
           args=""
           if [ -n "${{ inputs.family_id }}" ]; then
             args="${{ inputs.family_id }}"
