@@ -31,9 +31,12 @@ async function readAll(name) {
 if (!doDelete) {
   const out = { familyId, exportedAt: new Date().toISOString() }
   for (const name of COLLECTIONS) out[name] = await readAll(name)
-  // Synchronous write: console.log + process.exit truncates piped stdout
-  // at 64 KB, and this export is larger than that.
-  writeSync(1, JSON.stringify(out, null, 2) + '\n')
+  // Synchronous write in a loop: console.log + process.exit truncates piped
+  // stdout, and a single writeSync to a pipe can return short at the 64 KB
+  // pipe capacity — this export is larger than that, so write until done.
+  const buf = Buffer.from(JSON.stringify(out, null, 2) + '\n')
+  let off = 0
+  while (off < buf.length) off += writeSync(1, buf, off, buf.length - off)
   process.exit(0)
 }
 
