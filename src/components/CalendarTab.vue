@@ -3,25 +3,27 @@ import { ref, computed } from 'vue'
 import { format, addDays, addWeeks, startOfWeek, startOfDay, isBefore, eachDayOfInterval, isToday } from 'date-fns'
 import { Icon } from '@iconify/vue'
 import { occursOn } from '../lib/recurrence'
-import { CHORE_KIND, FORM_KIND, WEEK_START_SUNDAY, PARENT_ASSIGNEE_PREFIX, type FormKind } from '../lib/constants'
+import { CHORE_KIND, WEEK_START_SUNDAY, PARENT_ASSIGNEE_PREFIX, CHORE_GROUP_ACCENT } from '../lib/constants'
 import { DATE_FORMAT } from '../lib/format'
+import { isClaimableChore, isEligibleClaimant, choreFrameKind } from '../lib/chore-utils'
 import { family } from '../composables/useFamily'
 import { currentUser } from '../composables/useAuth'
 import { children } from '../composables/useChildren'
 import { chores, choresLoading } from '../composables/useChores'
+import { choreGroups } from '../composables/useChoreGroups'
 import { claims, claimIdFor, completions, completionIdFor } from '../composables/useCompletions'
-import { cleaningDays } from '../composables/useCleaning'
 import { resolveTimeWindow } from '../composables/useTimePeriods'
-import type { Chore, Child, ScheduleEntry, ChoreFormInitial } from '../types/firebase'
+import type { Chore, ChoreGroup, Child, ScheduleEntry, ChoreFormInitial } from '../types/firebase'
 import ScheduleItem from './ScheduleItem.vue'
 import PhotoLightbox from './PhotoLightbox.vue'
 import ChoreFormDialog from './ChoreFormDialog.vue'
-import CleaningDayDialog from './CleaningDayDialog.vue'
+import ChoreGroupFormDialog from './ChoreGroupFormDialog.vue'
 
 const anchor = ref(new Date())
 const ME_FILTER = '__me__'
 const meAssigneeId = computed(() => PARENT_ASSIGNEE_PREFIX + (currentUser.value?.uid || ''))
 const filterChildId = ref<string | null>(null)
+const searchQuery = ref('')
 const lightboxSrc = ref<string | null>(null)
 const lightboxVideoSrc = ref<string | null>(null)
 const today = new Date()
@@ -31,6 +33,7 @@ const today = new Date()
 const dayExpandedOverrides = ref<Record<string, boolean>>({})
 
 function isDayExpanded(day: Date) {
+  if (searchQuery.value.trim()) return true
   const key = format(day, DATE_FORMAT)
   const override = dayExpandedOverrides.value[key]
   if (override !== undefined) return override
@@ -44,13 +47,21 @@ function toggleDay(day: Date) {
   }
 }
 
-// --- cleaning day dialog ---
-const cleaningDialogOpen = ref(false)
-const cleaningDialogDate = ref<Date | null>(null)
+// chore-group accordions inside a day column: collapsed by default, open
+// while searching so matches are visible
+const groupExpandedOverrides = ref<Record<string, boolean>>({})
 
-function openCleaningDialog(day: Date) {
-  cleaningDialogDate.value = day
-  cleaningDialogOpen.value = true
+function isGroupExpanded(day: Date, group: ChoreGroup) {
+  if (searchQuery.value.trim()) return true
+  return groupExpandedOverrides.value[`${format(day, DATE_FORMAT)}:${group.id}`] ?? false
+}
+
+function toggleGroup(day: Date, group: ChoreGroup) {
+  const key = `${format(day, DATE_FORMAT)}:${group.id}`
+  groupExpandedOverrides.value = {
+    ...groupExpandedOverrides.value,
+    [key]: !isGroupExpanded(day, group),
+  }
 }
 
 const weekStartsOn = computed(() => family.value?.weekStartsOn ?? WEEK_START_SUNDAY)
@@ -74,12 +85,15 @@ function goToday() {
 
 function matchesFilter(chore: Chore) {
   if (!filterChildId.value) return true
-  if (filterChildId.value === ME_FILTER) {
-    return (chore.assigneeIds || []).includes(meAssigneeId.value)
-  }
-  // unassigned chores are claimable by any kid, so they show under every filter
-  if ((chore.assigneeIds || []).length === 0) return true
-  return (chore.assigneeIds || []).includes(filterChildId.value)
+  const target = filterChildId.value === ME_FILTER ? meAssigneeId.value : filterChildId.value
+  // claimable chores match the people eligible to claim them
+  if (isClaimableChore(chore)) return isEligibleClaimant(chore, target)
+  return (chore.assigneeIds || []).includes(target)
+}
+
+function matchesSearch(chore: Chore) {
+  const q = searchQuery.value.trim().toLowerCase()
+  return !q || chore.name.toLowerCase().includes(q)
 }
 
 function assigneesFor(chore: Chore): Child[] {
@@ -88,69 +102,110 @@ function assigneesFor(chore: Chore): Child[] {
     .filter((c): c is Child => !!c)
 }
 
-function entriesFor(day: Date): ScheduleEntry[] {
-  const entries: ScheduleEntry[] = []
-  for (const chore of chores.value) {
-    if (chore.active === false) continue
-    if (!occursOn(chore, day)) continue
-    if (!matchesFilter(chore)) continue
-    // No-deadline one-offs: hide if completed on a different day
-    if (chore.noDeadline && chore.kind === CHORE_KIND.ONEOFF) {
-      const claim = claims.value[claimIdFor(chore, 'anytime')]
-      if (claim?.completed) {
-        const completedDate = claim.completedAt?.toDate()
-        if (completedDate && format(completedDate, DATE_FORMAT) !== format(day, DATE_FORMAT)) continue
-      }
-      // Also check completions for assigned no-deadline one-offs
-      let hideChore = false
-      for (const assigneeId of (chore.assigneeIds || [])) {
-        const completion = completions.value[completionIdFor(chore, assigneeId, 'anytime')]
-        if (completion) {
-          const completedDate = completion.completedAt?.toDate()
-          if (completedDate && format(completedDate, DATE_FORMAT) !== format(day, DATE_FORMAT)) {
-            hideChore = true
-            break
-          }
-        }
-      }
-      if (hideChore) continue
-    }
-    entries.push({
-      key: `chore-${chore.id}`,
-      kind: chore.kind === CHORE_KIND.ONEOFF ? FORM_KIND.ONEOFF_CHORE : FORM_KIND.RECURRING_CHORE,
-      item: chore,
-      assignees: assigneesFor(chore),
-      assignedToAll:
-        children.value.length > 0 && (chore.assigneeIds || []).length >= children.value.length,
-      claimable: (chore.assigneeIds || []).length === 0,
-      // sort by start time (untimed chores last)
-      sortKey: resolveTimeWindow(chore).timeWindow?.start || '99:99',
-    })
+function toEntry(chore: Chore): ScheduleEntry {
+  return {
+    key: `chore-${chore.id}`,
+    item: chore,
+    assignees: assigneesFor(chore),
+    assignedToAll:
+      children.value.length > 0 &&
+      children.value.every((c) => (chore.assigneeIds || []).includes(c.id)),
+    claimable: isClaimableChore(chore),
+    // sort by start time (untimed chores last)
+    sortKey: resolveTimeWindow(chore).timeWindow?.start || '99:99',
   }
+}
+
+/** A chore is visible on a day unless a no-deadline completion hides it. */
+function visibleOn(chore: Chore, day: Date): boolean {
+  if (chore.active === false) return false
+  if (!occursOn(chore, day)) return false
+  if (!matchesFilter(chore)) return false
+  if (!matchesSearch(chore)) return false
+  // No-deadline one-offs: hide if completed on a different day
+  if (chore.noDeadline && chore.kind === CHORE_KIND.ONEOFF) {
+    const claim = claims.value[claimIdFor(chore, 'anytime')]
+    if (claim?.completed) {
+      const completedDate = claim.completedAt?.toDate()
+      if (completedDate && format(completedDate, DATE_FORMAT) !== format(day, DATE_FORMAT)) return false
+    }
+    for (const assigneeId of (chore.assigneeIds || [])) {
+      const completion = completions.value[completionIdFor(chore, assigneeId, 'anytime')]
+      if (completion) {
+        const completedDate = completion.completedAt?.toDate()
+        if (completedDate && format(completedDate, DATE_FORMAT) !== format(day, DATE_FORMAT)) return false
+      }
+    }
+  }
+  return true
+}
+
+/** Ungrouped chores for the day, in the day's flat list. */
+function entriesFor(day: Date): ScheduleEntry[] {
+  const entries = chores.value
+    .filter((chore) => !chore.groupId && visibleOn(chore, day))
+    .map(toEntry)
   entries.sort((a, b) => a.sortKey.localeCompare(b.sortKey))
   return entries
 }
 
+interface DayGroup {
+  group: ChoreGroup
+  entries: ScheduleEntry[]
+}
+
+/** Chore groups with at least one chore occurring on the day. */
+function groupsFor(day: Date): DayGroup[] {
+  const result: DayGroup[] = []
+  for (const group of choreGroups.value) {
+    if (group.active === false) continue
+    const entries = chores.value
+      .filter((chore) => chore.groupId === group.id && visibleOn(chore, day))
+      .map(toEntry)
+    if (entries.length === 0) continue
+    entries.sort((a, b) => a.sortKey.localeCompare(b.sortKey))
+    result.push({ group, entries })
+  }
+  return result
+}
+
+function dayCount(day: Date): number {
+  return entriesFor(day).length + groupsFor(day).reduce((sum, g) => sum + g.entries.length, 0)
+}
+
 // --- dialog state ---
 const dialogOpen = ref(false)
-const dialogKind = ref<FormKind>(FORM_KIND.RECURRING_CHORE)
 const editingItem = ref<Chore | null>(null)
 const prefill = ref<ChoreFormInitial | null>(null)
 
-function openAdd(kind: FormKind, day: Date | null = null) {
-  dialogKind.value = kind
+function openAdd(day: Date | null = null, groupId: string | null = null) {
   editingItem.value = null
-  prefill.value = day ? { date: format(day, DATE_FORMAT) } : null
+  prefill.value = {
+    ...(day ? { date: format(day, DATE_FORMAT) } : {}),
+    ...(groupId ? { groupId } : {}),
+  }
   dialogOpen.value = true
 }
 
 function openEdit(entry: ScheduleEntry) {
-  dialogKind.value = entry.kind
   editingItem.value = entry.item
   prefill.value = null
   dialogOpen.value = true
 }
 
+// --- chore group dialog state ---
+const groupDialogOpen = ref(false)
+const editingGroup = ref<ChoreGroup | null>(null)
+
+function openAddGroup() {
+  editingGroup.value = null
+  groupDialogOpen.value = true
+}
+
+function openEditGroup(group: ChoreGroup) {
+  editingGroup.value = group
+  groupDialogOpen.value = true
+}
 </script>
 
 <template>
@@ -160,7 +215,7 @@ function openEdit(entry: ScheduleEntry) {
       class="absolute top-10 right-[7rem] z-20 hidden min-[1400px]:flex items-end gap-1 pointer-events-none select-none"
     >
       <span class="font-handwritten text-3xl leading-none text-amber-600 -rotate-2 mb-3 text-right">
-        Add recurring chores here<br />or one-off chores below
+        Add chores and<br />chore groups here
       </span>
       <svg class="w-20 h-14 shrink-0 text-amber-500" viewBox="0 0 80 56" fill="none">
         <path d="M8 50 C 28 48, 54 40, 68 13" stroke="currentColor" stroke-width="2.5" stroke-dasharray="7 6" stroke-linecap="round" />
@@ -168,7 +223,7 @@ function openEdit(entry: ScheduleEntry) {
       </svg>
     </div>
     <!-- week nav -->
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 flex-wrap">
       <button
         @click="prev"
         class="w-9 h-9 min-[1400px]:w-12 min-[1400px]:h-12 rounded-full hover:bg-amber-100 text-amber-700 cursor-pointer flex items-center justify-center shrink-0"
@@ -186,11 +241,26 @@ function openEdit(entry: ScheduleEntry) {
       </button>
       <button @click="goToday" class="text-sm text-amber-600 font-medium hover:underline cursor-pointer ml-1 whitespace-nowrap">This week</button>
       <div class="flex-1"></div>
+      <div class="relative">
+        <Icon icon="mdi:magnify" class="w-5 h-5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          v-model="searchQuery"
+          type="search"
+          placeholder="Search chores…"
+          class="input-field !pl-9 w-44 min-[1400px]:w-56"
+        />
+      </div>
       <button
-        @click="openAdd(FORM_KIND.RECURRING_CHORE)"
+        @click="openAddGroup()"
+        class="btn-secondary hidden min-[1400px]:block"
+      >
+        + New Chore Group
+      </button>
+      <button
+        @click="openAdd()"
         class="btn-primary hidden min-[1400px]:block"
       >
-        + Recurring chore
+        + Add Chore
       </button>
     </div>
 
@@ -245,17 +315,7 @@ function openEdit(entry: ScheduleEntry) {
               {{ format(day, 'EEE') }}
               <span class="font-medium text-amber-600">{{ format(day, 'MMM d') }}</span>
             </span>
-            <span class="text-sm font-medium text-amber-500 min-[1400px]:hidden">{{ entriesFor(day).length }}</span>
-          </button>
-          <button
-            @click="openCleaningDialog(day)"
-            class="text-xs font-bold uppercase tracking-wide px-2 py-0.5 rounded-full cursor-pointer transition-colors"
-            :class="cleaningDays[format(day, DATE_FORMAT)]
-              ? 'text-sky-600 bg-sky-100 hover:bg-sky-200'
-              : 'text-amber-400 bg-amber-50 hover:bg-amber-100 border border-dashed border-amber-300 normal-case font-medium'"
-            :title="cleaningDays[format(day, DATE_FORMAT)] ? 'Edit cleaning day' : 'Mark as cleaning day'"
-          >
-            {{ cleaningDays[format(day, DATE_FORMAT)] ? '🧹 Clean' : '+ 🧹' }}
+            <span class="text-sm font-medium text-amber-500 min-[1400px]:hidden">{{ dayCount(day) }}</span>
           </button>
         </div>
 
@@ -272,7 +332,8 @@ function openEdit(entry: ScheduleEntry) {
             :time-period-label="resolveTimeWindow(entry.item).label"
             :weekly="!!entry.item.weekly"
             :no-deadline="!!entry.item.noDeadline"
-            :oneoff="entry.kind === FORM_KIND.ONEOFF_CHORE"
+            :oneoff="entry.item.kind === CHORE_KIND.ONEOFF"
+            :frame="choreFrameKind(entry.item)"
             :bonus-cents="entry.item.bonusCents || null"
             :bonus-max-cents="entry.item.bonusMaxCents || null"
             :assignees="entry.assignees"
@@ -283,15 +344,88 @@ function openEdit(entry: ScheduleEntry) {
             @video-click="lightboxVideoSrc = entry.item.videoURL || null"
           />
 
+          <!-- chore groups: day-level accordions, outside any time slot -->
+          <div
+            v-for="dayGroup in groupsFor(day)"
+            :key="dayGroup.group.id"
+            class="rounded-xl border-2 overflow-hidden"
+            :class="CHORE_GROUP_ACCENT[dayGroup.group.type].border"
+          >
+            <div
+              class="flex items-center gap-1 px-2 py-1.5 transition-colors"
+              :class="CHORE_GROUP_ACCENT[dayGroup.group.type].header"
+            >
+              <button
+                type="button"
+                class="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                :aria-expanded="isGroupExpanded(day, dayGroup.group)"
+                @click="toggleGroup(day, dayGroup.group)"
+              >
+                <Icon
+                  icon="mdi:chevron-down"
+                  class="w-4 h-4 shrink-0 text-amber-600 transition-transform"
+                  :class="isGroupExpanded(day, dayGroup.group) ? '' : '-rotate-90'"
+                />
+                <span class="font-bold text-sm text-amber-900 truncate">{{ dayGroup.group.name }}</span>
+                <span
+                  class="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
+                  :class="CHORE_GROUP_ACCENT[dayGroup.group.type].chip"
+                >
+                  {{ dayGroup.group.type }}
+                </span>
+                <span class="shrink-0 text-xs font-medium text-amber-500">{{ dayGroup.entries.length }}</span>
+              </button>
+              <button
+                type="button"
+                class="shrink-0 w-6 h-6 rounded-full hover:bg-white/70 text-amber-600 flex items-center justify-center cursor-pointer"
+                title="Edit group"
+                @click="openEditGroup(dayGroup.group)"
+              >
+                <Icon icon="mdi:pencil" class="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div v-if="isGroupExpanded(day, dayGroup.group)" class="flex flex-col gap-2 p-2 bg-white">
+              <ScheduleItem
+                v-for="entry in dayGroup.entries"
+                :key="entry.key"
+                :name="entry.item.name"
+                :icon-name="entry.item.iconName"
+                :photo-url="entry.item.photoURL"
+                :video-url="entry.item.videoURL"
+                :video-thumb-url="entry.item.videoThumbURL"
+                :time-window="resolveTimeWindow(entry.item).timeWindow"
+                :time-period-label="resolveTimeWindow(entry.item).label"
+                :weekly="!!entry.item.weekly"
+                :no-deadline="!!entry.item.noDeadline"
+                :oneoff="entry.item.kind === CHORE_KIND.ONEOFF"
+                :frame="choreFrameKind(entry.item, dayGroup.group.type)"
+                :bonus-cents="entry.item.bonusCents || null"
+                :bonus-max-cents="entry.item.bonusMaxCents || null"
+                :assignees="entry.assignees"
+                :assigned-to-all="entry.assignedToAll"
+                :claimable="entry.claimable"
+                @click="openEdit(entry)"
+                @photo-click="lightboxSrc = entry.item.photoURL || null"
+                @video-click="lightboxVideoSrc = entry.item.videoURL || null"
+              />
+              <button
+                @click="openAdd(day, dayGroup.group.id)"
+                class="text-xs font-bold border-2 border-dashed border-amber-200 rounded-xl py-1.5 hover:bg-amber-50 text-amber-600 cursor-pointer"
+              >
+                + Add chore
+              </button>
+            </div>
+          </div>
+
           <div class="flex gap-2 mt-auto pt-1">
             <button
-              @click="openAdd(FORM_KIND.ONEOFF_CHORE, day)"
+              @click="openAdd(day)"
               class="flex-1 text-xs font-bold border-2 border-dashed rounded-xl py-1.5 min-[1400px]:py-2 hover:bg-amber-50 cursor-pointer"
               :class="isToday(day)
                 ? 'border-amber-400 text-amber-700 bg-amber-50'
                 : 'border-amber-200 text-amber-600'"
             >
-              + One-off chore
+              + Chore
             </button>
           </div>
         </div>
@@ -300,10 +434,15 @@ function openEdit(entry: ScheduleEntry) {
 
     <ChoreFormDialog
       :open="dialogOpen"
-      :kind="dialogKind"
       :item="editingItem"
       :prefill="prefill"
       @close="dialogOpen = false"
+    />
+
+    <ChoreGroupFormDialog
+      :open="groupDialogOpen"
+      :item="editingGroup"
+      @close="groupDialogOpen = false"
     />
 
     <PhotoLightbox
@@ -313,21 +452,13 @@ function openEdit(entry: ScheduleEntry) {
       @close="lightboxSrc = null; lightboxVideoSrc = null"
     />
 
-    <CleaningDayDialog
-      :open="cleaningDialogOpen"
-      :date="cleaningDialogDate"
-      :initial-room-ids="cleaningDialogDate ? (cleaningDays[format(cleaningDialogDate, DATE_FORMAT)]?.roomIds || []) : []"
-      :initial-room-categories="cleaningDialogDate ? (cleaningDays[format(cleaningDialogDate, DATE_FORMAT)]?.roomCategories || {}) : {}"
-      @close="cleaningDialogOpen = false"
-    />
-
     <!-- sticky bottom action bar (mobile only) -->
     <div
       class="fixed bottom-0 inset-x-0 z-30 min-[1400px]:hidden bg-white/95 backdrop-blur border-t-2 border-amber-200 p-3 flex gap-2"
       style="padding-bottom: calc(0.75rem + env(safe-area-inset-bottom))"
     >
-      <button class="btn-primary flex-1" @click="openAdd(FORM_KIND.ONEOFF_CHORE, today)">+ Chore today</button>
-      <button class="btn-secondary flex-1" @click="openAdd(FORM_KIND.RECURRING_CHORE)">+ Recurring</button>
+      <button class="btn-primary flex-1" @click="openAdd(today)">+ Chore today</button>
+      <button class="btn-secondary flex-1" @click="openAddGroup()">+ Group</button>
     </div>
   </div>
 </template>

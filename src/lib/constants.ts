@@ -3,22 +3,86 @@ import type { TimePeriod } from '../types/firebase'
 export const CHORE_KIND = Object.freeze({
   RECURRING: 'recurring',
   ONEOFF: 'oneoff',
-  CLEANING: 'cleaning',
 } as const)
 export type ChoreKind = typeof CHORE_KIND[keyof typeof CHORE_KIND]
 
 export const FORM_KIND = Object.freeze({
-  RECURRING_CHORE: 'recurring-chore',
-  ONEOFF_CHORE: 'oneoff-chore',
-  CLEANING_TASK: 'cleaning-task',
+  CHORE: 'chore',
 } as const)
 export type FormKind = typeof FORM_KIND[keyof typeof FORM_KIND]
 
 export const FORM_TITLES = Object.freeze({
-  [FORM_KIND.RECURRING_CHORE]: 'Recurring chore',
-  [FORM_KIND.ONEOFF_CHORE]: 'One-off chore',
-  [FORM_KIND.CLEANING_TASK]: 'Cleaning task',
+  [FORM_KIND.CHORE]: 'chore',
 } as const)
+
+/** Category of an individual (ungrouped) chore. */
+export const CHORE_CATEGORY = Object.freeze({
+  REGULAR: 'regular',
+  HYGIENE: 'hygiene',
+} as const)
+export type ChoreCategory = typeof CHORE_CATEGORY[keyof typeof CHORE_CATEGORY]
+
+export const CHORE_CATEGORY_LABELS: Record<ChoreCategory, string> = {
+  [CHORE_CATEGORY.REGULAR]: 'Chore',
+  [CHORE_CATEGORY.HYGIENE]: 'Hygiene',
+}
+
+/** Type of a chore group (families/<id>/choreGroups). */
+export const CHORE_GROUP_TYPE = Object.freeze({
+  TIDY: 'tidy',
+  CLEAN: 'clean',
+} as const)
+export type ChoreGroupType = typeof CHORE_GROUP_TYPE[keyof typeof CHORE_GROUP_TYPE]
+
+export const CHORE_GROUP_TYPE_LABELS: Record<ChoreGroupType, string> = {
+  [CHORE_GROUP_TYPE.TIDY]: 'Tidy',
+  [CHORE_GROUP_TYPE.CLEAN]: 'Clean',
+}
+
+/**
+ * Visual identity of a chore or group, per Sarah's frame-color spec:
+ * regular chore = purple, hygiene = blue, tidy = yellow, clean = green.
+ * A chore in a group takes its group's frame kind; an ungrouped chore
+ * takes its category.
+ */
+export type ChoreFrameKind = ChoreCategory | ChoreGroupType
+
+export const CHORE_FRAME_LABELS: Record<ChoreFrameKind, string> = {
+  regular: 'Chore',
+  hygiene: 'Hygiene',
+  tidy: 'Tidy',
+  clean: 'Clean',
+}
+
+/** Border/frame color for a card in its neutral (not done/overdue) state. */
+export const CHORE_FRAME_BORDER_CLASS: Record<ChoreFrameKind, string> = {
+  regular: 'border-purple-400 hover:border-purple-500',
+  hygiene: 'border-blue-400 hover:border-blue-500',
+  tidy: 'border-yellow-400 hover:border-yellow-500',
+  clean: 'border-green-500 hover:border-green-600',
+}
+
+/** Small colored dot for compact rows (schedule items). */
+export const CHORE_FRAME_DOT_CLASS: Record<ChoreFrameKind, string> = {
+  regular: 'bg-purple-500',
+  hygiene: 'bg-blue-500',
+  tidy: 'bg-yellow-400',
+  clean: 'bg-green-500',
+}
+
+/** Accent classes for a chore-group accordion header/container. */
+export const CHORE_GROUP_ACCENT: Record<ChoreGroupType, { border: string; header: string; chip: string }> = {
+  tidy: {
+    border: 'border-yellow-400',
+    header: 'bg-yellow-50 hover:bg-yellow-100',
+    chip: 'bg-yellow-400 text-yellow-950',
+  },
+  clean: {
+    border: 'border-green-500',
+    header: 'bg-green-50 hover:bg-green-100',
+    chip: 'bg-green-500 text-white',
+  },
+}
 
 export const RECURRENCE_TYPE = Object.freeze({
   DAILY: 'daily',
@@ -43,12 +107,6 @@ export const CONFETTI_MODE = Object.freeze({
 } as const)
 export type ConfettiMode = typeof CONFETTI_MODE[keyof typeof CONFETTI_MODE]
 
-export const SCHEDULE_TAB = Object.freeze({
-  CALENDAR: 'calendar',
-  CLEANING: 'cleaning',
-} as const)
-export type ScheduleTab = typeof SCHEDULE_TAB[keyof typeof SCHEDULE_TAB]
-
 export const RECURRENCE_MODE = Object.freeze({
   DAILY: 'daily',
   WEEKLY: 'weekly',
@@ -57,31 +115,6 @@ export const RECURRENCE_MODE = Object.freeze({
 export type RecurrenceMode = typeof RECURRENCE_MODE[keyof typeof RECURRENCE_MODE]
 
 export const PARENT_ASSIGNEE_PREFIX = '__parent_'
-
-export const CLEANING_CATEGORY = Object.freeze({
-  TIDY: 'tidy',
-  CLEAN: 'clean',
-  DEEP: 'deep',
-} as const)
-export type CleaningCategory = typeof CLEANING_CATEGORY[keyof typeof CLEANING_CATEGORY]
-
-export const CLEANING_CATEGORIES: CleaningCategory[] = [
-  CLEANING_CATEGORY.TIDY,
-  CLEANING_CATEGORY.CLEAN,
-  CLEANING_CATEGORY.DEEP,
-]
-
-export const CLEANING_CATEGORY_LABELS: Record<CleaningCategory, string> = {
-  [CLEANING_CATEGORY.TIDY]: 'Tidy',
-  [CLEANING_CATEGORY.CLEAN]: 'Clean',
-  [CLEANING_CATEGORY.DEEP]: 'Deep',
-}
-
-export const CLEANING_CATEGORY_DOT_CLASS: Record<CleaningCategory, string> = {
-  [CLEANING_CATEGORY.TIDY]: 'bg-yellow-400',
-  [CLEANING_CATEGORY.CLEAN]: 'bg-green-500',
-  [CLEANING_CATEGORY.DEEP]: 'bg-red-500',
-}
 
 export const WEEK_START_SUNDAY = 0
 export const WEEK_START_MONDAY = 1

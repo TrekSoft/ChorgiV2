@@ -22,8 +22,58 @@ export interface TimeRangeGroup {
   /** True once the range's start time has arrived; future ranges are read-only. */
   started: boolean
   entries: AssignedEntry[]
+  /**
+   * The same entries split into render blocks: ungrouped chores stand alone,
+   * while chores sharing a groupId collapse into one group block (in
+   * first-appearance order) that the views render as a nested accordion.
+   */
+  blocks: TimeBlock[]
   doneCount: number
   totalCount: number
+}
+
+/** One ungrouped chore in a time range. */
+export interface ChoreBlock {
+  type: 'chore'
+  entry: AssignedEntry
+}
+
+/** All of a chore group's chores within one time range (or one flat list). */
+export interface GroupBlock {
+  type: 'group'
+  groupId: string
+  entries: AssignedEntry[]
+  doneCount: number
+  totalCount: number
+}
+
+export type TimeBlock = ChoreBlock | GroupBlock
+
+/**
+ * Split entries into render blocks: ungrouped chores stand alone; chores
+ * sharing a groupId collapse into a single group block placed at the first
+ * member's position.
+ */
+export function groupEntriesIntoBlocks(entries: AssignedEntry[]): TimeBlock[] {
+  const blocks: TimeBlock[] = []
+  const byGroup = new Map<string, GroupBlock>()
+  for (const entry of entries) {
+    const groupId = entry.chore.groupId || null
+    if (!groupId) {
+      blocks.push({ type: 'chore', entry })
+      continue
+    }
+    let block = byGroup.get(groupId)
+    if (!block) {
+      block = { type: 'group', groupId, entries: [], doneCount: 0, totalCount: 0 }
+      byGroup.set(groupId, block)
+      blocks.push(block)
+    }
+    block.entries.push(entry)
+    block.totalCount += 1
+    if (entry.completed) block.doneCount += 1
+  }
+  return blocks
 }
 
 function formatTime(hhmm: string): string {
@@ -71,6 +121,7 @@ export function groupAssignedByTimeRange(entries: AssignedEntry[], periods: Time
         active: now >= starts && now <= ends,
         started: now >= starts,
         entries: [],
+        blocks: [],
         doneCount: 0,
         totalCount: 0,
       }
@@ -86,6 +137,7 @@ export function groupAssignedByTimeRange(entries: AssignedEntry[], periods: Time
   for (const group of byKey.values()) {
     const names = namesByKey.get(group.key)!
     group.name = names.size === 1 ? [...names][0] : null
+    group.blocks = groupEntriesIntoBlocks(group.entries)
   }
   return [...byKey.values()].sort((a, b) => {
     if (a.key === 'anytime') return 1

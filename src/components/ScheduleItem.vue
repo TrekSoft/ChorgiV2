@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { Icon } from '@iconify/vue'
 import { format, parse } from 'date-fns'
 import { formatCents } from '../lib/format'
-import { CLEANING_CATEGORY_DOT_CLASS, type CleaningCategory } from '../lib/constants'
+import { CHORE_FRAME_DOT_CLASS, CHORE_FRAME_LABELS, type ChoreFrameKind } from '../lib/constants'
 import type { TimeWindow } from '../types/firebase'
 
 const props = withDefaults(defineProps<{
@@ -23,7 +23,7 @@ const props = withDefaults(defineProps<{
   assignedToAll?: boolean
   claimable?: boolean
   draggable?: boolean
-  categoryDot?: CleaningCategory | null
+  frame?: ChoreFrameKind | null
 }>(), {
   iconName: null,
   photoUrl: null,
@@ -40,7 +40,7 @@ const props = withDefaults(defineProps<{
   assignedToAll: false,
   claimable: false,
   draggable: false,
-  categoryDot: null,
+  frame: null,
 })
 const emit = defineEmits<{ click: []; 'photo-click': []; 'video-click': [] }>()
 
@@ -104,10 +104,10 @@ const timeLabel = computed(() => {
       <div class="flex items-center gap-1.5 flex-wrap">
         <span class="flex items-center gap-1.5 min-w-0">
           <span
-            v-if="categoryDot"
+            v-if="frame"
             class="w-2.5 h-2.5 rounded-full shrink-0"
-            :class="CLEANING_CATEGORY_DOT_CLASS[categoryDot]"
-            :title="categoryDot"
+            :class="CHORE_FRAME_DOT_CLASS[frame]"
+            :title="CHORE_FRAME_LABELS[frame]"
           ></span>
           <span class="font-bold text-amber-900 text-sm min-w-0 break-words">{{ name }}</span>
         </span>

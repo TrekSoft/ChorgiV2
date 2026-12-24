@@ -1,0 +1,50 @@
+name: Deprecated cleaning cleanup
+
+# One-off migration for the removed cleaning system: export a family's
+# rooms / tasks / cleaningDays collections as JSON, or delete them (see
+# scripts/deprecated-cleaning-cleanup.mjs). Export first (mode=export, the
+# JSON is base64-encoded in the log — decode with: base64 -d and save it),
+# and only run mode=delete once the export is safely stored.
+#   gh workflow run deprecated-cleaning-cleanup.yml -f family_id=<id> -f mode=export
+
+on:
+  workflow_dispatch:
+    inputs:
+      family_id:
+        description: 'Family document id'
+        required: true
+        type: string
+      mode:
+        description: 'export (print JSON) or delete (remove all docs in rooms/tasks/cleaningDays)'
+        required: true
+        type: choice
+        options:
+          - export
+          - delete
+        default: export
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      - name: Export deprecated cleaning data
+        if: inputs.mode == 'export'
+        run: node scripts/deprecated-cleaning-cleanup.mjs "${{ inputs.family_id }}" | base64 -w 76
+
+      - name: Delete deprecated cleaning data
+        if: inputs.mode == 'delete'
+        run: node scripts/deprecated-cleaning-cleanup.mjs "${{ inputs.family_id }}" --delete

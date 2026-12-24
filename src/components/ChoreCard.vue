@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import { CARD_VARIANT, CLEANING_CATEGORY_DOT_CLASS, type CardVariant, type CleaningCategory } from '../lib/constants'
+import { CARD_VARIANT, CHORE_FRAME_BORDER_CLASS, CHORE_FRAME_DOT_CLASS, CHORE_FRAME_LABELS, type CardVariant, type ChoreFrameKind } from '../lib/constants'
 import { formatCents } from '../lib/format'
 
 const props = withDefaults(defineProps<{
@@ -26,7 +26,8 @@ const props = withDefaults(defineProps<{
   canUnassign?: boolean
   unassignLabel?: string
   editable?: boolean
-  categoryDot?: CleaningCategory | null
+  /** Visual identity: regular (purple) / hygiene (blue) / tidy (yellow) / clean (green) frame. */
+  frame?: ChoreFrameKind | null
 }>(), {
   iconName: null,
   photoUrl: null,
@@ -48,7 +49,7 @@ const props = withDefaults(defineProps<{
   canUnassign: false,
   unassignLabel: 'Remove me',
   editable: false,
-  categoryDot: null,
+  frame: null,
 })
 const emit = defineEmits<{ toggle: []; 'photo-click': []; 'video-click': []; unassign: []; edit: [] }>()
 
@@ -96,7 +97,8 @@ function onUnassignClick() {
     class="flex items-stretch rounded-2xl border-2 overflow-hidden select-none transition-colors"
     :class="[
       disabled ? 'border-stone-300' :
-      completed ? 'border-green-300' : overdue ? 'border-red-300' : 'border-amber-200 hover:border-amber-400',
+      completed ? 'border-green-300' : overdue ? 'border-red-300' :
+      frame ? CHORE_FRAME_BORDER_CLASS[frame] : 'border-amber-200 hover:border-amber-400',
     ]"
   >
     <!-- Unassign section (left) -->
@@ -155,10 +157,10 @@ function onUnassignClick() {
         <div class="flex items-center gap-2 flex-wrap">
           <span class="flex items-center gap-2 min-w-0">
             <span
-              v-if="categoryDot"
+              v-if="frame"
               class="w-3 h-3 rounded-full shrink-0"
-              :class="CLEANING_CATEGORY_DOT_CLASS[categoryDot]"
-              :title="categoryDot"
+              :class="CHORE_FRAME_DOT_CLASS[frame]"
+              :title="CHORE_FRAME_LABELS[frame]"
             ></span>
             <span class="text-lg font-bold min-w-0 break-words" :class="disabled ? 'text-stone-500' : 'text-amber-900'">{{ name }}</span>
           </span>

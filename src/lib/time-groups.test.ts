@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupAssignedByTimeRange, timeRangeLabel } from './time-groups'
+import { groupAssignedByTimeRange, groupEntriesIntoBlocks, timeRangeLabel } from './time-groups'
 import type { AssignedEntry, Chore, TimePeriod } from '../types/firebase'
 
 const PERIODS: TimePeriod[] = [
@@ -120,5 +120,49 @@ describe('groupAssignedByTimeRange', () => {
       MORNING,
     )
     expect(groups.map((g) => g.start)).toEqual(['07:00', '17:00'])
+  })
+
+  it('splits a range into blocks: grouped chores collapse, ungrouped stand alone', () => {
+    const groups = groupAssignedByTimeRange(
+      [
+        entry({ timePeriodId: 'morning', groupId: 'g1' }, true),
+        entry({ timePeriodId: 'morning' }),
+        entry({ timePeriodId: 'morning', groupId: 'g1' }),
+        entry({ timePeriodId: 'bedtime', groupId: 'g1' }),
+      ],
+      PERIODS,
+      MORNING,
+    )
+    const morning = groups.find((g) => g.start === '07:00')!
+    expect(morning.blocks.map((b) => b.type)).toEqual(['group', 'chore'])
+    const block = morning.blocks[0]
+    expect(block.type).toBe('group')
+    if (block.type === 'group') {
+      expect(block.groupId).toBe('g1')
+      expect(block.totalCount).toBe(2)
+      expect(block.doneCount).toBe(1)
+    }
+    // the same group in another slot is its own block there
+    const bedtime = groups.find((g) => g.start === '17:00')!
+    expect(bedtime.blocks).toHaveLength(1)
+    expect(bedtime.blocks[0].type).toBe('group')
+  })
+})
+
+describe('groupEntriesIntoBlocks', () => {
+  it('keeps first-appearance order and counts completions per group', () => {
+    const blocks = groupEntriesIntoBlocks([
+      entry({ groupId: 'g2' }),
+      entry({}),
+      entry({ groupId: 'g2' }, true),
+      entry({ groupId: 'g1' }),
+    ])
+    expect(blocks.map((b) => b.type)).toEqual(['group', 'chore', 'group'])
+    const g2 = blocks[0]
+    if (g2.type === 'group') {
+      expect(g2.groupId).toBe('g2')
+      expect(g2.totalCount).toBe(2)
+      expect(g2.doneCount).toBe(1)
+    }
   })
 })
