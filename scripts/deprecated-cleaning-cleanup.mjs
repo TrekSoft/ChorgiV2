@@ -9,6 +9,7 @@
 // Export first and save the JSON; only run --delete once the export is
 // safely stored. --delete verifies by reading the collections back empty.
 
+import { writeSync } from 'node:fs'
 import { db } from './bible-db.mjs'
 import { plain, deleteRefs, failRun } from './sync-helpers.mjs'
 
@@ -30,7 +31,9 @@ async function readAll(name) {
 if (!doDelete) {
   const out = { familyId, exportedAt: new Date().toISOString() }
   for (const name of COLLECTIONS) out[name] = await readAll(name)
-  console.log(JSON.stringify(out, null, 2))
+  // Synchronous write: console.log + process.exit truncates piped stdout
+  // at 64 KB, and this export is larger than that.
+  writeSync(1, JSON.stringify(out, null, 2) + '\n')
   process.exit(0)
 }
 
