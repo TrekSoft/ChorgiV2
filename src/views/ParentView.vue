@@ -1,53 +1,27 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { format } from 'date-fns'
 import { Icon } from '@iconify/vue'
-import { occursOn, deadlineFor, startsAt } from '../lib/recurrence'
-import { timePeriods } from '../composables/useTimePeriods'
-import { CHORE_KIND, CARD_VARIANT, CONFETTI_MODE, CHORE_GROUP_ACCENT, NOW_TICK_INTERVAL_MS, OFFLINE_MESSAGE, PARENT_ASSIGNEE_PREFIX, TOAST_DURATION_MS, WEEK_START_SUNDAY, type ConfettiMode } from '../lib/constants'
-import { DATE_FORMAT, formatCents } from '../lib/format'
-import { isParentAssignee, parentAssigneeDisplay, claimKeyFor, isClaimableOn, isClaimableChore, choreFrameKind } from '../lib/chore-utils'
-import { groupEntriesIntoBlocks } from '../lib/time-groups'
-import { family } from '../composables/useFamily'
-import { member } from '../composables/useFamily'
+import { PARENT_ASSIGNEE_PREFIX } from '../lib/constants'
 import { isBirthdayToday } from '../lib/birthday'
-import { familyMembers } from '../composables/useFamilyMembers'
-import { children } from '../composables/useChildren'
-import { chores, choresLoading } from '../composables/useChores'
-import { choreGroupById } from '../composables/useChoreGroups'
-import {
-  completions,
-  claims,
-  completionIdFor,
-  claimIdFor,
-  claimJackpotSeed,
-  choreBonusFor,
-  claimBonusFor,
-  completeChore,
-  uncompleteChore,
-  claimTask,
-  completeClaim,
-  uncompleteClaim,
-  unclaimTask,
-} from '../composables/useCompletions'
-import { isAdminMode } from '../composables/useAdminMode'
+import { member } from '../composables/useFamily'
 import { currentUser } from '../composables/useAuth'
-import { playSafely, playClaim, playUnclaim } from '../lib/sounds'
-import { isJackpot, jackpotForItem, type Jackpot } from '../lib/jackpot'
-import { useDialog } from '../composables/useDialog'
+import { choresLoading } from '../composables/useChores'
+import { useDoerChores } from '../composables/useDoerChores'
 import { useIdleTimeout } from '../composables/useIdleTimeout'
 import AppHeader from '../components/AppHeader.vue'
-import ChoreCard from '../components/ChoreCard.vue'
+import TimeSlotAccordion from '../components/TimeSlotAccordion.vue'
+import ChoreGroupAccordion from '../components/ChoreGroupAccordion.vue'
+import AssignedChoreCard from '../components/AssignedChoreCard.vue'
+import ClaimableChoreCard from '../components/ClaimableChoreCard.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ConfettiBurst from '../components/ConfettiBurst.vue'
 import JackpotWheel from '../components/JackpotWheel.vue'
 import PhotoLightbox from '../components/PhotoLightbox.vue'
 import ChoreFormDialog from '../components/ChoreFormDialog.vue'
-import type { Chore, Claim, ClaimableItem, AssignedEntry } from '../types/firebase'
+import type { Chore, AssignedEntry, ClaimableItem } from '../types/firebase'
 
 const router = useRouter()
-const { confirm } = useDialog()
 
 useIdleTimeout()
 
@@ -55,82 +29,38 @@ const meAssigneeId = computed(() => PARENT_ASSIGNEE_PREFIX + (currentUser.value?
 const parentName = computed(() => member.value?.name || 'Me')
 const parentPhoto = computed(() => member.value?.photoURL || null)
 
-const weekStartsOn = computed(() => family.value?.weekStartsOn ?? WEEK_START_SUNDAY)
-
-const now = ref(new Date())
-const birthdayToday = computed(() => !!member.value?.birthdate && isBirthdayToday(member.value.birthdate, now.value))
-let nowTimer: ReturnType<typeof setInterval> | null = null
-onMounted(() => {
-  nowTimer = setInterval(() => {
-    now.value = new Date()
-  }, NOW_TICK_INTERVAL_MS)
+// All chore behavior (assigned groups, claimables, completion/claim
+// interactions, celebrations) is shared with the child view via
+// useDoerChores — this view supplies the parent's identity and page chrome,
+// so My Chores here works exactly like a child's My Chores.
+const {
+  now,
+  burst,
+  toast,
+  isPending,
+  wheel,
+  onWheelDone,
+  assigned,
+  assignedGroups,
+  toggleChore,
+  choreCardBonus,
+  claimableChores,
+  claimCardBonus,
+  claimDeadline,
+  taskCardProps,
+  canUnclaim,
+  unclaimLabel,
+  onTaskTap,
+  onTaskUnclaim,
+  frameFor,
+} = useDoerChores({
+  assigneeId: meAssigneeId,
 })
-onUnmounted(() => { if (nowTimer) clearInterval(nowTimer) })
 
-const todayStr = computed(() => format(now.value, DATE_FORMAT))
-
-const burst = ref<{ fire: (mode?: ConfettiMode) => void } | null>(null)
-const toast = ref<{ message: string; error: boolean } | null>(null)
-let toastTimer: ReturnType<typeof setTimeout> | null = null
-function showToast(message: string, error = false) {
-  toast.value = { message, error }
-  if (toastTimer) clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => {
-    toast.value = null
-  }, TOAST_DURATION_MS)
-}
-
-const pendingIds = ref<string[]>([])
-function isPending(id: string) {
-  return pendingIds.value.includes(id)
-}
-
-async function withPending(id: string, write: () => Promise<void>, celebrate: () => void) {
-  if (isPending(id)) return
-  pendingIds.value = [...pendingIds.value, id]
-  try {
-    await write()
-    celebrate()
-  } catch {
-    showToast(OFFLINE_MESSAGE, true)
-  } finally {
-    pendingIds.value = pendingIds.value.filter((p) => p !== id)
-  }
-}
+const birthdayToday = computed(() => !!member.value?.birthdate && isBirthdayToday(member.value.birthdate, now.value))
 
 const lightboxSrc = ref<string | null>(null)
 const lightboxVideoSrc = ref<string | null>(null)
-
-// --- mystery bonus wheel ---
-const wheel = ref<{ jackpot: Jackpot; minCents: number; maxCents: number; name: string } | null>(null)
-
-/** Celebrates a bonus: spins the wheel for a mystery bonus, otherwise the usual coin burst. */
-function celebrateBonus(item: ClaimableItem, bonusCents: number, seed: string) {
-  const jackpot = jackpotForItem(item, seed)
-  if (jackpot) {
-    wheel.value = { jackpot, minCents: item.bonusCents || 0, maxCents: item.bonusMaxCents!, name: item.name }
-    return
-  }
-  burst.value?.fire(CONFETTI_MODE.COINS)
-  showToast(`+ $${formatCents(bonusCents)} bonus!`)
-}
-
-function onWheelDone() {
-  if (wheel.value) showToast(`+ $${formatCents(wheel.value.jackpot.amountCents)} bonus!`)
-  wheel.value = null
-}
-
-/** Bonus shown on an assigned chore card: the won amount once done, otherwise the base bonus. */
-function choreCardBonus(entry: AssignedEntry): number | null {
-  if (entry.completed) return choreBonusFor(entry.chore, meAssigneeId.value, now.value, weekStartsOn.value) || null
-  return entry.chore.bonusCents || null
-}
-
-function claimCardBonus(task: ClaimableItem): number | null {
-  const claim = claimFor(task)
-  if (claim?.completed) return claimBonusFor(task, claimDateStr(task), claim.childId) || null
-  return task.bonusCents || null
-}
 
 // --- admin mode: edit a chore straight from its card ---
 const editDialogOpen = ref(false)
@@ -141,200 +71,17 @@ function openChoreEdit(chore: Chore) {
   editDialogOpen.value = true
 }
 
-// --- left pane: assigned chores ---
-let initialOrder: string[] = []
-
-function snapshotOrder(list: AssignedEntry[]) {
-  initialOrder = list.map((e) => e.chore.id)
+function onAssignedPhoto(entry: AssignedEntry) {
+  lightboxSrc.value = entry.chore.photoURL || null
 }
-
-function orderIndex(choreId: string) {
-  const idx = initialOrder.indexOf(choreId)
-  return idx === -1 ? Infinity : idx
+function onAssignedVideo(entry: AssignedEntry) {
+  lightboxVideoSrc.value = entry.chore.videoURL || null
 }
-
-const assigned = computed(() => {
-  const list: AssignedEntry[] = []
-  for (const chore of chores.value) {
-    if (chore.active === false) continue
-    if (isClaimableChore(chore)) continue // claimables live in the Extra chores pane
-    if (!(chore.assigneeIds || []).includes(meAssigneeId.value)) continue
-    if (!occursOn(chore, now.value)) continue
-    const start = startsAt(chore, now.value, timePeriods.value)
-    if (start && now.value < start) continue
-    const completion = completions.value[completionIdFor(chore, meAssigneeId.value, now.value, weekStartsOn.value)]
-    // No-deadline one-offs: hide if completed on a previous day
-    if (chore.noDeadline && chore.kind === CHORE_KIND.ONEOFF && completion) {
-      const completedDate = completion.completedAt?.toDate()
-      if (completedDate && format(completedDate, DATE_FORMAT) !== todayStr.value) continue
-    }
-    const deadline = chore.noDeadline ? null : deadlineFor(chore, now.value, weekStartsOn.value, timePeriods.value)
-    const completed = !!completion
-    list.push({
-      chore,
-      completed,
-      late: !!completion?.late,
-      overdue: !completed && !chore.noDeadline && !!deadline && now.value > deadline,
-      deadline,
-    })
-  }
-  if (initialOrder.length === 0 && list.length > 0) {
-    const rank = (e: AssignedEntry) => (e.overdue ? 0 : e.completed ? 2 : 1)
-    const sorted = [...list].sort((a, b) => rank(a) - rank(b) || (a.deadline?.getTime() ?? Infinity) - (b.deadline?.getTime() ?? Infinity))
-    snapshotOrder(sorted)
-  }
-  return list.sort((a, b) => orderIndex(a.chore.id) - orderIndex(b.chore.id))
-})
-
-/** Assigned entries split into render blocks (ungrouped chores + group sections). */
-const assignedBlocks = computed(() => groupEntriesIntoBlocks(assigned.value))
-
-/** Frame color for a chore card: group type wins, else the chore's category. */
-function frameFor(chore: Chore) {
-  return choreFrameKind(chore, choreGroupById(chore.groupId)?.type ?? null)
+function onClaimablePhoto(task: ClaimableItem) {
+  lightboxSrc.value = task.photoURL || null
 }
-
-async function toggleChore(entry: AssignedEntry) {
-  if (entry.completed) {
-    const ok = await confirm({
-      title: 'Mark as not done?',
-      message: `Are you sure you want to uncheck "${entry.chore.name}"?`,
-      confirmLabel: 'Uncheck',
-      cancelLabel: 'Keep it done',
-      danger: true,
-    })
-    if (!ok) return
-    await withPending(entry.chore.id, () => uncompleteChore(entry.chore, meAssigneeId.value, now.value, weekStartsOn.value), () => {})
-  } else {
-    await withPending(
-      entry.chore.id,
-      () => completeChore(entry.chore, meAssigneeId.value, now.value, weekStartsOn.value),
-      () => {
-        if (entry.chore.bonusCents || isJackpot(entry.chore)) {
-          celebrateBonus(
-            entry.chore,
-            choreBonusFor(entry.chore, meAssigneeId.value, now.value, weekStartsOn.value),
-            completionIdFor(entry.chore, meAssigneeId.value, now.value, weekStartsOn.value),
-          )
-        } else {
-          burst.value?.fire(CONFETTI_MODE.CONFETTI)
-        }
-      },
-    )
-  }
-}
-
-// --- right pane: claimable tasks ---
-function claimDateStr(task: ClaimableItem): string {
-  return claimKeyFor(task, now.value, weekStartsOn.value)
-}
-
-function claimFor(task: ClaimableItem) {
-  return claims.value[claimIdFor(task, claimDateStr(task))] || null
-}
-
-// resolves a claim's owner — a child, or a parent when childId is a parent assignee id
-function claimOwner(claim: Claim | null): { name: string; photoURL: string | null } | null {
-  if (!claim) return null
-  if (isParentAssignee(claim.childId)) return parentAssigneeDisplay(claim.childId, familyMembers.value)
-  const c = children.value.find((c) => c.id === claim.childId)
-  return c ? { name: c.name, photoURL: c.photoURL || null } : null
-}
-
-// claimable chores occurring today that the parent is eligible to claim
-const claimableChores = computed(() =>
-  chores.value.filter((c) => isClaimableOn(c, now.value, claims.value, claimIdFor, weekStartsOn.value, timePeriods.value, now.value, meAssigneeId.value)),
-)
-
-function claimDeadline(chore: Chore): Date | null {
-  return chore.noDeadline ? null : deadlineFor(chore, now.value, weekStartsOn.value, timePeriods.value)
-}
-
-function taskCardProps(task: ClaimableItem) {
-  const claim = claimFor(task)
-  const mine = !!(claim && claim.childId === meAssigneeId.value)
-  const owner = claimOwner(claim)
-  return {
-    completed: !!claim?.completed,
-    claimedByName: claim ? (mine ? null : owner?.name || 'someone else') : null,
-    claimedByPhoto: claim ? (mine ? null : owner?.photoURL || null) : null,
-    disabled: !!(claim && !mine) && !isAdminMode.value,
-  }
-}
-
-function canUnclaim(task: ClaimableItem) {
-  const claim = claimFor(task)
-  if (!claim || claim.completed) return false
-  const mine = claim.childId === meAssigneeId.value
-  return !!(mine || isAdminMode.value)
-}
-
-function unclaimLabel(task: ClaimableItem) {
-  const claim = claimFor(task)
-  const mine = claim && claim.childId === meAssigneeId.value
-  return mine ? 'Remove me' : 'Unassign'
-}
-
-async function onTaskTap(task: ClaimableItem) {
-  const claim = claimFor(task)
-  if (!claim) {
-    await withPending(task.id, () => claimTask(task, meAssigneeId.value, claimDateStr(task)), () => playSafely(playClaim))
-    return
-  }
-  const mine = claim.childId === meAssigneeId.value
-  if (mine) {
-    if (claim.completed) {
-      await withPending(task.id, () => uncompleteClaim(task, claimDateStr(task)), () => {})
-    } else {
-      await withPending(
-        task.id,
-        () => completeClaim(task, claimDateStr(task)),
-        () => {
-          if (task.bonusCents || isJackpot(task)) {
-            celebrateBonus(task, claimBonusFor(task, claimDateStr(task), claim.childId), claimJackpotSeed(task, claimDateStr(task), claim.childId))
-          } else {
-            burst.value?.fire(CONFETTI_MODE.CONFETTI)
-          }
-        },
-      )
-    }
-    return
-  }
-  if (isAdminMode.value) {
-    const owner = claimOwner(claim)
-    const ok = await confirm({
-      title: 'Release claim',
-      message: `Release ${owner?.name || 'the other child'}'s claim on "${task.name}"?`,
-      confirmLabel: 'Release',
-      danger: true,
-    })
-    if (ok) {
-      await unclaimTask(task, claimDateStr(task))
-      playSafely(playUnclaim)
-    }
-  }
-}
-
-async function onTaskUnclaim(task: ClaimableItem) {
-  const claim = claimFor(task)
-  if (!claim || claim.completed) return
-  const mine = claim.childId === meAssigneeId.value
-  if (mine) {
-    await unclaimTask(task, claimDateStr(task))
-    playSafely(playUnclaim)
-  } else if (isAdminMode.value) {
-    const owner = claimOwner(claim)
-    const ok = await confirm({
-      title: 'Release claim',
-      message: `Release ${owner?.name || 'the other child'}'s claim on "${task.name}"?`,
-      confirmLabel: 'Release',
-      danger: true,
-    })
-    if (ok) {
-      await unclaimTask(task, claimDateStr(task))
-      playSafely(playUnclaim)
-    }
-  }
+function onClaimableVideo(task: ClaimableItem) {
+  lightboxVideoSrc.value = task.videoURL || null
 }
 </script>
 
@@ -369,78 +116,38 @@ async function onTaskUnclaim(task: ClaimableItem) {
             title="No chores right now"
             subtitle="Enable Parent mode and go to Schedule to add chores."
           />
-          <template v-for="block in assignedBlocks" :key="block.type === 'group' ? block.groupId : block.entry.chore.id">
-            <ChoreCard
-              v-if="block.type === 'chore'"
-              :name="block.entry.chore.name"
-              :icon-name="block.entry.chore.iconName"
-              :photo-url="block.entry.chore.photoURL"
-              :video-url="block.entry.chore.videoURL"
-              :video-thumb-url="block.entry.chore.videoThumbURL"
-              :deadline="block.entry.deadline"
-              :completed="block.entry.completed"
-              :pending="isPending(block.entry.chore.id)"
-              :late="block.entry.late"
-              :overdue="block.entry.overdue"
-              :oneoff="block.entry.chore.kind === CHORE_KIND.ONEOFF"
-              :frame="frameFor(block.entry.chore)"
-              :bonus-cents="choreCardBonus(block.entry)"
-              :mystery-bonus="isJackpot(block.entry.chore) && !block.entry.completed"
-              :variant="CARD_VARIANT.CHORE"
-              :editable="isAdminMode"
-              @toggle="toggleChore(block.entry)"
-              @edit="openChoreEdit(block.entry.chore)"
-              @photo-click="lightboxSrc = block.entry.chore.photoURL || null"
-              @video-click="lightboxVideoSrc = block.entry.chore.videoURL || null"
-            />
-            <div
-              v-else
-              class="rounded-2xl border-2 overflow-hidden"
-              :class="CHORE_GROUP_ACCENT[choreGroupById(block.groupId)?.type ?? 'tidy'].border"
-            >
-              <div
-                class="flex items-center gap-2 px-3 py-2.5"
-                :class="CHORE_GROUP_ACCENT[choreGroupById(block.groupId)?.type ?? 'tidy'].header"
-              >
-                <span class="font-extrabold text-amber-900">{{ choreGroupById(block.groupId)?.name || 'Group' }}</span>
-                <span
-                  class="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
-                  :class="CHORE_GROUP_ACCENT[choreGroupById(block.groupId)?.type ?? 'tidy'].chip"
-                >
-                  {{ choreGroupById(block.groupId)?.type }}
-                </span>
-                <span class="ml-auto shrink-0 bg-white border border-amber-200 text-amber-600 text-xs font-bold px-2 py-0.5 rounded-full">
-                  {{ block.doneCount }} / {{ block.totalCount }} done
-                </span>
-              </div>
-              <div class="flex flex-col gap-3 p-3">
-                <ChoreCard
-                  v-for="entry in block.entries"
-                  :key="entry.chore.id"
-                  :name="entry.chore.name"
-                  :icon-name="entry.chore.iconName"
-                  :photo-url="entry.chore.photoURL"
-                  :video-url="entry.chore.videoURL"
-                  :video-thumb-url="entry.chore.videoThumbURL"
-                  :deadline="entry.deadline"
-                  :completed="entry.completed"
-                  :pending="isPending(entry.chore.id)"
-                  :late="entry.late"
-                  :overdue="entry.overdue"
-                  :oneoff="entry.chore.kind === CHORE_KIND.ONEOFF"
-                  :frame="frameFor(entry.chore)"
-                  :bonus-cents="choreCardBonus(entry)"
-                  :mystery-bonus="isJackpot(entry.chore) && !entry.completed"
-                  :variant="CARD_VARIANT.CHORE"
-                  :editable="isAdminMode"
-                  @toggle="toggleChore(entry)"
-                  @edit="openChoreEdit(entry.chore)"
-                  @photo-click="lightboxSrc = entry.chore.photoURL || null"
-                  @video-click="lightboxVideoSrc = entry.chore.videoURL || null"
-                />
-              </div>
-            </div>
-          </template>
+          <TimeSlotAccordion v-for="group in assignedGroups" :key="group.key" :group="group">
+            <template #default="{ block }">
+              <AssignedChoreCard
+                v-if="block.type === 'chore'"
+                :entry="block.entry"
+                :pending="isPending(block.entry.chore.id)"
+                :disabled="!group.started"
+                :bonus-cents="choreCardBonus(block.entry)"
+                :frame="frameFor(block.entry.chore)"
+                @toggle="toggleChore"
+                @edit="(entry) => openChoreEdit(entry.chore)"
+                @photo-click="onAssignedPhoto"
+                @video-click="onAssignedVideo"
+              />
+              <!-- nested chore-group accordion inside this time slot -->
+              <ChoreGroupAccordion v-else :block="block">
+                <template #default="{ entry }">
+                  <AssignedChoreCard
+                    :entry="entry"
+                    :pending="isPending(entry.chore.id)"
+                    :disabled="!group.started"
+                    :bonus-cents="choreCardBonus(entry)"
+                    :frame="frameFor(entry.chore)"
+                    @toggle="toggleChore"
+                    @edit="(e) => openChoreEdit(e.chore)"
+                    @photo-click="onAssignedPhoto"
+                    @video-click="onAssignedVideo"
+                  />
+                </template>
+              </ChoreGroupAccordion>
+            </template>
+          </TimeSlotAccordion>
         </section>
 
         <!-- right: claimable chores -->
@@ -453,30 +160,22 @@ async function onTaskUnclaim(task: ClaimableItem) {
               title="Nothing to claim right now"
               subtitle="Enable Parent mode and go to Schedule to add extra chores."
             />
-            <ChoreCard
+            <ClaimableChoreCard
               v-for="task in claimableChores"
               :key="task.id"
-              :name="task.name"
-              :icon-name="task.iconName"
-              :photo-url="task.photoURL"
-              :video-url="task.videoURL"
-              :video-thumb-url="task.videoThumbURL"
+              :task="task"
+              :card-props="taskCardProps(task)"
+              :pending="isPending(task.id)"
               :bonus-cents="claimCardBonus(task)"
-              :mystery-bonus="isJackpot(task) && !claimFor(task)?.completed"
-              :oneoff="task.kind === CHORE_KIND.ONEOFF"
               :deadline="claimDeadline(task)"
               :frame="frameFor(task)"
-              :variant="CARD_VARIANT.TASK"
-              v-bind="taskCardProps(task)"
-              :pending="isPending(task.id)"
               :can-unassign="canUnclaim(task)"
               :unassign-label="unclaimLabel(task)"
-              :editable="isAdminMode"
-              @toggle="onTaskTap(task)"
-              @edit="openChoreEdit(task)"
-              @photo-click="lightboxSrc = task.photoURL || null"
-              @video-click="lightboxVideoSrc = task.videoURL || null"
-              @unassign="onTaskUnclaim(task)"
+              @toggle="onTaskTap"
+              @edit="openChoreEdit"
+              @photo-click="onClaimablePhoto"
+              @video-click="onClaimableVideo"
+              @unassign="onTaskUnclaim"
             />
           </div>
         </section>

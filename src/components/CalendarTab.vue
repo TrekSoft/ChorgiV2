@@ -440,13 +440,13 @@ function openEditGroup(group: ChoreGroup) {
                   class="w-4 h-4 shrink-0 text-amber-600 transition-transform"
                   :class="isGroupExpanded(day, dayGroup.group) ? '' : '-rotate-90'"
                 />
-                <span class="font-bold text-sm text-amber-900 truncate">{{ dayGroup.group.name }}</span>
                 <span
                   class="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
                   :class="CHORE_GROUP_ACCENT[dayGroup.group.type].chip"
                 >
                   {{ dayGroup.group.type }}
                 </span>
+                <span class="font-bold text-sm text-amber-900 truncate">{{ dayGroup.group.name }}</span>
                 <span class="shrink-0 text-xs font-medium text-amber-500">{{ dayGroup.entries.length }}</span>
               </button>
               <button

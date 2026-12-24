@@ -173,6 +173,24 @@ export function groupScheduleByTimeSlot(entries: ScheduleEntry[], periods: TimeP
   })
 }
 
+/**
+ * Default open state for a time-slot accordion (shared by the child and
+ * parent "My chores" views): the slot we're currently in starts open, but a
+ * slot that is fully done collapses instead of staying open — it reopens
+ * only when someone taps it open.
+ */
+export function slotAccordionDefaultOpen(group: Pick<TimeRangeGroup, 'active' | 'doneCount' | 'totalCount'>): boolean {
+  return group.active && !(group.totalCount > 0 && group.doneCount === group.totalCount)
+}
+
+/**
+ * Default open state for a chore-group accordion nested in a time slot: open
+ * until every chore in the group (within that slot) is done.
+ */
+export function groupAccordionDefaultOpen(block: Pick<GroupBlock, 'doneCount' | 'totalCount'>): boolean {
+  return block.doneCount < block.totalCount
+}
+
 function formatTime(hhmm: string): string {
   return format(parse(hhmm, 'HH:mm', new Date()), 'h:mm a')
 }
