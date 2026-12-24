@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { groupAssignedByTimeRange, groupEntriesIntoBlocks, timeRangeLabel } from './time-groups'
-import type { AssignedEntry, Chore, TimePeriod } from '../types/firebase'
+import { groupAssignedByTimeRange, groupEntriesIntoBlocks, groupScheduleByTimeSlot, timeRangeLabel } from './time-groups'
+import type { AssignedEntry, Chore, ScheduleEntry, TimePeriod } from '../types/firebase'
 
 const PERIODS: TimePeriod[] = [
   { id: 'morning', label: 'Morning', start: '07:00', end: '12:00' },
@@ -146,6 +146,68 @@ describe('groupAssignedByTimeRange', () => {
     const bedtime = groups.find((g) => g.start === '17:00')!
     expect(bedtime.blocks).toHaveLength(1)
     expect(bedtime.blocks[0].type).toBe('group')
+  })
+})
+
+function scheduleEntry(partial: Partial<Chore>): ScheduleEntry {
+  const chore = { id: Math.random().toString(36).slice(2), name: 'chore', assigneeIds: [], active: true, kind: 'recurring', ...partial } as Chore
+  return { key: `chore-${chore.id}`, item: chore, assignees: [], assignedToAll: false, claimable: false, sortKey: '99:99' }
+}
+
+describe('groupScheduleByTimeSlot', () => {
+  it('buckets entries by effective slot, timed slots first and Anytime last', () => {
+    const slots = groupScheduleByTimeSlot(
+      [
+        scheduleEntry({}),
+        scheduleEntry({ timePeriodId: 'bedtime' }),
+        scheduleEntry({ timePeriodId: 'morning' }),
+        scheduleEntry({ timePeriodId: 'morning' }),
+      ],
+      PERIODS,
+    )
+    expect(slots.map((s) => s.key)).toEqual(['07:00|12:00', '17:00|21:00', 'anytime'])
+    expect(slots[0].entries).toHaveLength(2)
+    expect(slots[0].name).toBe('Morning')
+    expect(slots[2].label).toBe('Anytime')
+    expect(slots[2].name).toBeNull()
+  })
+
+  it('merges a stored window into the matching period slot and leaves the name null', () => {
+    const slots = groupScheduleByTimeSlot(
+      [scheduleEntry({ timeWindow: { start: '07:00', end: '12:00' } }), scheduleEntry({ timePeriodId: 'morning' })],
+      PERIODS,
+    )
+    expect(slots).toHaveLength(1)
+    expect(slots[0].entries).toHaveLength(2)
+    expect(slots[0].name).toBeNull()
+  })
+
+  it('splits a slot into blocks: grouped chores collapse per slot, ungrouped stand alone', () => {
+    const slots = groupScheduleByTimeSlot(
+      [
+        scheduleEntry({ timePeriodId: 'morning', groupId: 'g1' }),
+        scheduleEntry({ timePeriodId: 'morning' }),
+        scheduleEntry({ timePeriodId: 'morning', groupId: 'g1' }),
+        scheduleEntry({ timePeriodId: 'bedtime', groupId: 'g1' }),
+      ],
+      PERIODS,
+    )
+    const morning = slots.find((s) => s.start === '07:00')!
+    expect(morning.blocks.map((b) => b.type)).toEqual(['group', 'chore'])
+    const block = morning.blocks[0]
+    expect(block.type).toBe('group')
+    if (block.type === 'group') {
+      expect(block.groupId).toBe('g1')
+      expect(block.entries).toHaveLength(2)
+    }
+    // the same group in another slot is its own block there
+    const bedtime = slots.find((s) => s.start === '17:00')!
+    expect(bedtime.blocks).toHaveLength(1)
+    expect(bedtime.blocks[0].type).toBe('group')
+  })
+
+  it('returns no slots for an empty day', () => {
+    expect(groupScheduleByTimeSlot([], PERIODS)).toEqual([])
   })
 })
 
