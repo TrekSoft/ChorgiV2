@@ -3,7 +3,6 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import ChoreForm from './ChoreForm.vue'
 import { children } from '../composables/useChildren'
 import { upsertChore, removeChore } from '../composables/useChores'
-import { choreGroupById } from '../composables/useChoreGroups'
 import { useDialog } from '../composables/useDialog'
 import type { Chore, ChoreFormPayload, ChoreFormInitial } from '../types/firebase'
 
@@ -31,7 +30,6 @@ onUnmounted(() => {
 
 const title = computed(() => `${props.item ? 'Edit' : 'Add'} chore`)
 const initial = computed(() => props.item || props.prefill || null)
-const groupName = computed(() => choreGroupById(initial.value?.groupId)?.name ?? null)
 
 async function onSubmit(data: ChoreFormPayload) {
   saving.value = true
@@ -90,7 +88,6 @@ async function onDelete() {
           <ChoreForm
             :initial="initial"
             :children="children"
-            :group-name="groupName"
             :saving="saving"
             @submit="onSubmit"
             @cancel="emit('close')"
