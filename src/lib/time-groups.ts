@@ -184,11 +184,12 @@ export function slotAccordionDefaultOpen(group: Pick<TimeRangeGroup, 'active' | 
 }
 
 /**
- * Default open state for a chore-group accordion nested in a time slot: open
- * until every chore in the group (within that slot) is done.
+ * Default open state for a chore-group accordion nested in a time slot in
+ * the doer views (child / parent My Chores): always collapsed — a group
+ * opens only when someone taps it open, whatever its done state.
  */
-export function groupAccordionDefaultOpen(block: Pick<GroupBlock, 'doneCount' | 'totalCount'>): boolean {
-  return block.doneCount < block.totalCount
+export function groupAccordionDefaultOpen(_block: Pick<GroupBlock, 'doneCount' | 'totalCount'>): boolean {
+  return false
 }
 
 function formatTime(hhmm: string): string {

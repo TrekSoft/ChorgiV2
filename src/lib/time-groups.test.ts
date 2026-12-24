@@ -246,9 +246,10 @@ describe('slotAccordionDefaultOpen', () => {
 })
 
 describe('groupAccordionDefaultOpen', () => {
-  it('stays open until every chore in the group is done', () => {
-    expect(groupAccordionDefaultOpen({ doneCount: 0, totalCount: 2 })).toBe(true)
-    expect(groupAccordionDefaultOpen({ doneCount: 1, totalCount: 2 })).toBe(true)
+  it('always starts collapsed, whatever the done state', () => {
+    expect(groupAccordionDefaultOpen({ doneCount: 0, totalCount: 2 })).toBe(false)
+    expect(groupAccordionDefaultOpen({ doneCount: 1, totalCount: 2 })).toBe(false)
     expect(groupAccordionDefaultOpen({ doneCount: 2, totalCount: 2 })).toBe(false)
+    expect(groupAccordionDefaultOpen({ doneCount: 0, totalCount: 0 })).toBe(false)
   })
 })
