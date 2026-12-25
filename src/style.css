@@ -32,6 +32,8 @@
   /* Status backgrounds: darken for dark mode */
   --color-green-50: #0a2e1a;
   --color-green-100: #0f3d23;
+  --color-yellow-50: #2a2408;  /* tidy group header bg (constants.ts) — without this it stays cream under pale amber-900 text */
+  --color-yellow-100: #3a320f; /* tidy group header hover bg */
   --color-green-900: #bbf7d0;  /* green-200: status text on the darkened bg */
   --color-red-50: #2a0e0e;
   --color-red-100: #3a1414;
