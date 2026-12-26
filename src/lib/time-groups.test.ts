@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupAccordionDefaultOpen, groupAssignedByTimeRange, groupEntriesIntoBlocks, groupScheduleByTimeSlot, slotAccordionDefaultOpen, sortHygieneFirstAssigned, sortHygieneFirstSchedule, timeRangeLabel } from './time-groups'
+import { filterAvailableNow, groupAccordionDefaultOpen, groupAssignedByTimeRange, groupEntriesIntoBlocks, groupScheduleByTimeSlot, slotAccordionDefaultOpen, sortHygieneFirstAssigned, sortHygieneFirstSchedule, timeRangeLabel } from './time-groups'
 import type { AssignedEntry, Chore, ScheduleEntry, TimePeriod } from '../types/firebase'
 
 const PERIODS: TimePeriod[] = [
@@ -372,6 +372,40 @@ describe('slotAccordionDefaultOpen', () => {
 
   it('opens an active slot with nothing in it yet', () => {
     expect(slotAccordionDefaultOpen({ active: true, doneCount: 0, totalCount: 0 })).toBe(true)
+  })
+})
+
+describe('filterAvailableNow', () => {
+  it('keeps only the range containing now, plus windowless chores', () => {
+    const morning = entry({ name: 'morning', timePeriodId: 'morning' })
+    const bedtime = entry({ name: 'bedtime', timePeriodId: 'bedtime' })
+    const anytime = entry({ name: 'anytime' })
+    const result = filterAvailableNow([morning, bedtime, anytime], PERIODS, MORNING)
+    expect(result.map((e) => e.chore.name)).toEqual(['morning', 'anytime'])
+  })
+
+  it('drops a range that is already over, and keeps completed chores in the active range', () => {
+    const doneEvening = entry({ name: 'done-evening', timePeriodId: 'bedtime' }, true)
+    const morning = entry({ name: 'morning', timePeriodId: 'morning' })
+    const result = filterAvailableNow([doneEvening, morning], PERIODS, new Date(2026, 2, 16, 18, 0))
+    expect(result.map((e) => e.chore.name)).toEqual(['done-evening'])
+    expect(result[0].completed).toBe(true)
+  })
+
+  it('honors one-sided stored windows', () => {
+    const fromSeven = entry({ name: 'from', timeWindow: { start: '07:00', end: null } })
+    const byNine = entry({ name: 'by', timeWindow: { start: null, end: '09:00' } })
+    const atSixAm = filterAvailableNow([fromSeven, byNine], PERIODS, new Date(2026, 2, 16, 6, 0))
+    expect(atSixAm.map((e) => e.chore.name)).toEqual(['by'])
+    const atTenAm = filterAvailableNow([fromSeven, byNine], PERIODS, new Date(2026, 2, 16, 10, 0))
+    expect(atTenAm.map((e) => e.chore.name)).toEqual(['from'])
+  })
+
+  it('preserves input order', () => {
+    const a = entry({ name: 'a' })
+    const b = entry({ name: 'b', timePeriodId: 'morning' })
+    const c = entry({ name: 'c' })
+    expect(filterAvailableNow([a, b, c], PERIODS, MORNING).map((e) => e.chore.name)).toEqual(['a', 'b', 'c'])
   })
 })
 

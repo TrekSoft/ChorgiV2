@@ -3,7 +3,9 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import { CONFETTI_MODE, BIBLE_RETRY_COOLDOWN_MS, OFFLINE_MESSAGE } from '../lib/constants'
-import { currentAge, isBirthdayToday } from '../lib/birthday'
+import { currentAge, isBirthdayToday, isYoungChild } from '../lib/birthday'
+import { filterAvailableNow } from '../lib/time-groups'
+import { timePeriods } from '../composables/useTimePeriods'
 import { completedReading, bibleRetryRemainingMs, dueChapter } from '../lib/bible'
 import { children, upsertChild } from '../composables/useChildren'
 import { choresLoading } from '../composables/useChores'
@@ -63,6 +65,12 @@ const {
 })
 
 const birthdayToday = computed(() => !!child.value?.birthdate && isBirthdayToday(child.value.birthdate, now.value))
+
+// David's rule (2026-12-26): children 4 and under get the simple page —
+// one flat list of the chores available right now, no time-slot accordions
+// and no not-yet-available chores. Older children keep the accordions.
+const youngChild = computed(() => !!child.value?.birthdate && isYoungChild(child.value.birthdate, now.value))
+const availableAssigned = computed(() => filterAvailableNow(assigned.value, timePeriods.value, now.value))
 
 watch(() => route.params.id, () => {
   resetOrder()
@@ -196,12 +204,27 @@ async function onBibleDone() {
         <section class="flex flex-col gap-3 min-w-0">
           <h2 class="heading-section">My chores</h2>
           <EmptyState
-            v-if="!choresLoading && assigned.length === 0"
+            v-if="!choresLoading && (youngChild ? availableAssigned.length === 0 : assigned.length === 0)"
             compact
             title="No chores right now"
             subtitle="Enable Parent mode and go to Schedule to add chores."
           />
-          <TimeSlotAccordion v-for="group in assignedGroups" :key="group.key" :group="group">
+          <!-- young children (4 and under): one flat list of what's available now -->
+          <template v-if="youngChild">
+            <AssignedChoreCard
+              v-for="entry in availableAssigned"
+              :key="entry.chore.id"
+              :entry="entry"
+              :pending="isPending(entry.chore.id)"
+              :bonus-cents="choreCardBonus(entry)"
+              :frame="frameFor(entry.chore)"
+              @toggle="toggleChore"
+              @edit="(e) => openChoreEdit(e.chore)"
+              @photo-click="onAssignedPhoto"
+              @video-click="onAssignedVideo"
+            />
+          </template>
+          <TimeSlotAccordion v-if="!youngChild" v-for="group in assignedGroups" :key="group.key" :group="group">
             <template #default="{ block }">
               <AssignedChoreCard
                 v-if="block.type === 'chore'"

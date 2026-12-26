@@ -202,6 +202,26 @@ export function groupScheduleByTimeSlot(entries: ScheduleEntry[], periods: TimeP
 }
 
 /**
+ * The entries available right now: those whose effective time range
+ * contains `now`, plus windowless ("Anytime") entries, which always count
+ * as available. Ranges that haven't started yet — and ones already over —
+ * are excluded entirely. Input order and completion state are untouched.
+ * Backs the young-child flat list (see isYoungChild), which shows only
+ * what the child can do at this moment instead of time-slot accordions.
+ */
+export function filterAvailableNow(entries: AssignedEntry[], periods: TimePeriod[], now: Date): AssignedEntry[] {
+  return entries.filter((entry) => {
+    const window = effectiveTimeWindow(entry.chore, periods)
+    const start = window?.start || null
+    const end = window?.end || null
+    if (!start && !end) return true
+    const starts = start ? atTime(now, start, false) : startOfDay(now)
+    const ends = end ? atTime(now, end, true) : endOfDay(now)
+    return now >= starts && now <= ends
+  })
+}
+
+/**
  * Default open state for a time-slot accordion (shared by the child and
  * parent "My chores" views): the slot we're currently in starts open, but a
  * slot that is fully done collapses instead of staying open — it reopens
