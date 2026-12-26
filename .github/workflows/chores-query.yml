@@ -1,0 +1,81 @@
+name: Query chores
+
+# Parameterized chore read (see scripts/chores-query.mjs) — the generic
+# replacement for relayed one-off list pulls. All filters are optional;
+# an empty filter matches everything. The result JSON ({familyId,
+# filters, count, chores}) is base64-encoded in the log — decode with:
+# base64 -d
+#   gh workflow run chores-query.yml [-f family_id=<id>] [-f group_id=<id>]
+#     [-f assignee_id=<childId or __parent_<uid>>] [-f chore_type=tidy]
+#     [-f time_period_id=morning] [-f name_contains=pitcher]
+
+on:
+  workflow_dispatch:
+    inputs:
+      family_id:
+        description: 'Family document id (leave empty for the only family)'
+        required: false
+        type: string
+        default: ''
+      group_id:
+        description: 'Only chores in this chore group id'
+        required: false
+        type: string
+        default: ''
+      assignee_id:
+        description: 'Only chores assigned to this child id or parent assignee id "__parent_<uid>"'
+        required: false
+        type: string
+        default: ''
+      chore_type:
+        description: 'Group type to match'
+        required: false
+        type: choice
+        options:
+          - any
+          - tidy
+          - cleaning
+        default: 'any'
+      time_period_id:
+        description: 'Only chores with this time period id (from sync-pack-get)'
+        required: false
+        type: string
+        default: ''
+      name_contains:
+        description: 'Only chores whose name contains this text (case-insensitive)'
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  query:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Write service account key
+        run: printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > scripts/serviceAccountKey.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHORGI_AA4B9 }}
+
+      - name: Query chores
+        run: |
+          set -o pipefail
+          args=""
+          if [ -n "${{ inputs.family_id }}" ]; then
+            args="${{ inputs.family_id }}"
+          fi
+          node scripts/chores-query.mjs $args | base64 -w 76
+        env:
+          CHORE_QUERY_GROUP_ID: ${{ inputs.group_id }}
+          CHORE_QUERY_ASSIGNEE_ID: ${{ inputs.assignee_id }}
+          CHORE_QUERY_TYPE: ${{ inputs.chore_type }}
+          CHORE_QUERY_TIME_PERIOD_ID: ${{ inputs.time_period_id }}
+          CHORE_QUERY_NAME_CONTAINS: ${{ inputs.name_contains }}
