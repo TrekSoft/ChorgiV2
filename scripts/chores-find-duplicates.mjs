@@ -1,6 +1,8 @@
 // Find duplicate chores — sets of chores in the same group sharing name,
 // assignee set, and timePeriodId (the repeat-submission pattern behind the
-// 2026-12-26 duplicate cleanups). Read-only.
+// 2026-12-26 duplicate cleanups). Grouped chores only: ungrouped chores
+// repeat legitimately as separate dated instances and are never flagged.
+// Read-only.
 //
 //   node scripts/chores-find-duplicates.mjs [familyId]
 //   Optional filter (environment):

@@ -3,6 +3,10 @@
 // duplicate cleanups: within one group, chores sharing the same name, the
 // same assignee set, and the same timePeriodId (a create that fired more
 // than once, with the caller's app recording only one of the ids).
+//
+// Scope is GROUPED chores only: ungrouped chores repeat legitimately as
+// separate dated instances (a dozen ungrouped "Socks" chores are a dozen
+// days of laundry, not duplicates), so they are never flagged.
 
 /**
  * Takes chore summaries ({ id, name, groupId, groupName, type,
@@ -15,6 +19,7 @@
 export function findDuplicateSets(summaries) {
   const byKey = new Map()
   for (const s of summaries) {
+    if (s.groupId == null) continue
     const key = [s.groupId ?? '', s.name ?? '', [...s.assigneeIds].sort().join(','), s.timePeriodId ?? ''].join('')
     if (!byKey.has(key)) byKey.set(key, [])
     byKey.get(key).push(s)

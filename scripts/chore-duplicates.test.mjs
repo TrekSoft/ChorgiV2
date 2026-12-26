@@ -51,6 +51,15 @@ describe('findDuplicateSets', () => {
     expect(sets).toHaveLength(0)
   })
 
+  it('never flags ungrouped chores — they repeat as separate dated instances', () => {
+    const sets = findDuplicateSets([
+      summary({ id: 'a', groupId: null, groupName: null, type: null, name: 'Socks' }),
+      summary({ id: 'b', groupId: null, groupName: null, type: null, name: 'Socks' }),
+      summary({ id: 'c', groupId: null, groupName: null, type: null, name: 'Socks' }),
+    ])
+    expect(sets).toHaveLength(0)
+  })
+
   it('returns nothing when there are no duplicates', () => {
     expect(findDuplicateSets([summary({ id: 'a' }), summary({ id: 'b', name: 'Vacuum floor' })])).toEqual([])
     expect(findDuplicateSets([])).toEqual([])
