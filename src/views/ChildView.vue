@@ -4,8 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import { CONFETTI_MODE, BIBLE_RETRY_COOLDOWN_MS, OFFLINE_MESSAGE } from '../lib/constants'
 import { currentAge, isBirthdayToday, isYoungChild } from '../lib/birthday'
-import { filterAvailableNow } from '../lib/time-groups'
+import { filterAvailableNow, sortYoungChildFlatList } from '../lib/time-groups'
 import { timePeriods } from '../composables/useTimePeriods'
+import { choreGroupById } from '../composables/useChoreGroups'
 import { completedReading, bibleRetryRemainingMs, dueChapter } from '../lib/bible'
 import { children, upsertChild } from '../composables/useChildren'
 import { choresLoading } from '../composables/useChores'
@@ -69,8 +70,14 @@ const birthdayToday = computed(() => !!child.value?.birthdate && isBirthdayToday
 // David's rule (2026-12-26): children 4 and under get the simple page —
 // one flat list of the chores available right now, no time-slot accordions
 // and no not-yet-available chores. Older children keep the accordions.
+// The flat list is ordered hygiene, tidy, regular, cleaning (see
+// sortYoungChildFlatList) — that order applies to this list only.
 const youngChild = computed(() => !!child.value?.birthdate && isYoungChild(child.value.birthdate, now.value))
-const availableAssigned = computed(() => filterAvailableNow(assigned.value, timePeriods.value, now.value))
+const availableAssigned = computed(() =>
+  sortYoungChildFlatList(filterAvailableNow(assigned.value, timePeriods.value, now.value), (chore) =>
+    choreGroupById(chore.groupId)?.type ?? null,
+  ),
+)
 
 watch(() => route.params.id, () => {
   resetOrder()

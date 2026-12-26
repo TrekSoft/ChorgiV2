@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { filterAvailableNow, groupAccordionDefaultOpen, groupAssignedByTimeRange, groupEntriesIntoBlocks, groupScheduleByTimeSlot, slotAccordionDefaultOpen, sortHygieneFirstAssigned, sortHygieneFirstSchedule, timeRangeLabel } from './time-groups'
+import { filterAvailableNow, groupAccordionDefaultOpen, groupAssignedByTimeRange, groupEntriesIntoBlocks, groupScheduleByTimeSlot, slotAccordionDefaultOpen, sortHygieneFirstAssigned, sortHygieneFirstSchedule, sortYoungChildFlatList, timeRangeLabel } from './time-groups'
 import type { AssignedEntry, Chore, ScheduleEntry, TimePeriod } from '../types/firebase'
 
 const PERIODS: TimePeriod[] = [
@@ -406,6 +406,45 @@ describe('filterAvailableNow', () => {
     const b = entry({ name: 'b', timePeriodId: 'morning' })
     const c = entry({ name: 'c' })
     expect(filterAvailableNow([a, b, c], PERIODS, MORNING).map((e) => e.chore.name)).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('sortYoungChildFlatList', () => {
+  const GROUP_TYPES: Record<string, 'tidy' | 'clean'> = { 'tidy-g': 'tidy', 'clean-g': 'clean' }
+  const groupTypeFor = (chore: Chore) => (chore.groupId ? (GROUP_TYPES[chore.groupId] ?? null) : null)
+
+  it('orders hygiene, tidy, regular, cleaning and is stable within a rank', () => {
+    const clean = entry({ name: 'clean', groupId: 'clean-g' })
+    const regA = entry({ name: 'reg-a' })
+    const tidy = entry({ name: 'tidy', groupId: 'tidy-g' })
+    const hygiene = entry({ name: 'hygiene', category: 'hygiene' })
+    const regB = entry({ name: 'reg-b', category: 'regular' })
+    const result = sortYoungChildFlatList([clean, regA, tidy, hygiene, regB], groupTypeFor)
+    expect(result.map((e) => e.chore.name)).toEqual(['hygiene', 'tidy', 'reg-a', 'reg-b', 'clean'])
+  })
+
+  it('hygiene wins over group type: a hygiene chore in a tidy or clean group ranks first', () => {
+    const tidyHygiene = entry({ name: 'tidy-hygiene', category: 'hygiene', groupId: 'tidy-g' })
+    const cleanHygiene = entry({ name: 'clean-hygiene', category: 'hygiene', groupId: 'clean-g' })
+    const plainTidy = entry({ name: 'tidy', groupId: 'tidy-g' })
+    const result = sortYoungChildFlatList([plainTidy, cleanHygiene, tidyHygiene], groupTypeFor)
+    expect(result.map((e) => e.chore.name)).toEqual(['clean-hygiene', 'tidy-hygiene', 'tidy'])
+  })
+
+  it('a grouped chore whose group type cannot be resolved ranks with the regular chores', () => {
+    const unknownGroup = entry({ name: 'unknown-group', groupId: 'missing-g' })
+    const clean = entry({ name: 'clean', groupId: 'clean-g' })
+    const tidy = entry({ name: 'tidy', groupId: 'tidy-g' })
+    const result = sortYoungChildFlatList([clean, unknownGroup, tidy], groupTypeFor)
+    expect(result.map((e) => e.chore.name)).toEqual(['tidy', 'unknown-group', 'clean'])
+  })
+
+  it('does not mutate the input array', () => {
+    const reg = entry({ name: 'reg' })
+    const hygiene = entry({ name: 'hygiene', category: 'hygiene' })
+    const input = [reg, hygiene]
+    sortYoungChildFlatList(input, groupTypeFor)
+    expect(input.map((e) => e.chore.name)).toEqual(['reg', 'hygiene'])
   })
 })
 

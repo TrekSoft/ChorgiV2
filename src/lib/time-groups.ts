@@ -1,7 +1,7 @@
 import { parse, format, setHours, setMinutes, setSeconds, setMilliseconds, startOfDay, endOfDay } from 'date-fns'
 import { effectiveTimeWindow } from './recurrence'
-import type { ChoreCategory } from './constants'
-import type { AssignedEntry, ScheduleEntry, TimePeriod } from '../types/firebase'
+import type { ChoreCategory, ChoreGroupType } from './constants'
+import type { AssignedEntry, Chore, ScheduleEntry, TimePeriod } from '../types/firebase'
 
 /** Sort rank for the hygiene-first rule: hygiene chores rank above regular. */
 function categoryRank(category: ChoreCategory | undefined): number {
@@ -219,6 +219,37 @@ export function filterAvailableNow(entries: AssignedEntry[], periods: TimePeriod
     const ends = end ? atTime(now, end, true) : endOfDay(now)
     return now >= starts && now <= ends
   })
+}
+
+/** Resolves the type ('tidy' | 'clean') of the group a chore belongs to, or null. */
+export type ChoreGroupTypeLookup = (chore: Chore) => ChoreGroupType | null | undefined
+
+/**
+ * Sort rank for the young-child flat list (David's rule, 2026-12-26):
+ * hygiene first, then tidy, then regular, then cleaning. Category (on the
+ * chore) and group type (on the group) are orthogonal, so a hygiene chore
+ * outranks everything — even one sitting in a tidy or clean group. Below
+ * hygiene, group type decides: tidy-group chores rank above ungrouped
+ * regular chores, and clean-group chores rank last. A grouped chore whose
+ * group type can't be resolved ranks with the ungrouped regular chores.
+ */
+function youngChildRank(chore: Chore, groupTypeFor: ChoreGroupTypeLookup): number {
+  if (chore.category === 'hygiene') return 0
+  const groupType = chore.groupId ? groupTypeFor(chore) : null
+  if (groupType === 'tidy') return 1
+  if (groupType === 'clean') return 3
+  return 2
+}
+
+/**
+ * David's ordering for the young-child flat list (see youngChildRank):
+ * hygiene, tidy, regular, cleaning. The sort is stable and ranks by that
+ * rule only, so entries within a rank keep their existing relative order.
+ * Returns a new array. Used ONLY by the young-child branch of ChildView —
+ * every other list keeps its own ordering.
+ */
+export function sortYoungChildFlatList(entries: AssignedEntry[], groupTypeFor: ChoreGroupTypeLookup): AssignedEntry[] {
+  return [...entries].sort((a, b) => youngChildRank(a.chore, groupTypeFor) - youngChildRank(b.chore, groupTypeFor))
 }
 
 /**
