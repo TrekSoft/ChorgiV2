@@ -48,11 +48,11 @@ describe('sound variants', () => {
     expect(urls[6]).toContain('saturday')
   })
 
-  it('plays the regular fanfare set in December too (Christmas set swapped out 2026-12-29)', () => {
+  it('plays the Christmas fanfare set in December', () => {
     const december = new Date(2026, 11, 15)
     const urls = Array.from({ length: 7 }, (_, day) => celebrationAudioUrl(day, december))
     expect(new Set(urls).size).toBe(7)
-    for (const url of urls) expect(url).toMatch(/sounds\/celebration-[a-z]+\.mp3$/)
+    for (const url of urls) expect(url).toMatch(/sounds\/christmas\/celebration-[a-z]+\.mp3$/)
   })
 
   it('points the birthday song at the recorded birthday asset', () => {

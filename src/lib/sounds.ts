@@ -364,14 +364,13 @@ const WEEKDAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', '
  * Recorded celebration fanfares (generated with ElevenLabs Music, Dec 2026),
  * one per weekday — index 0 is Sunday, matching Date.getDay(). Regular set:
  * kids' choir, royal herald, mariachi, gospel choir, barbershop, marching
- * band, pop star. A Christmas set (kids' choir, royal herald, mariachi,
- * African harmony, sleigh ride, marching band, handbells) lives in
- * sounds/christmas/ but is NOT selected — David swapped back to the regular
- * set on 2026-12-29, so the normal fanfares play year-round.
+ * band, pop star. In December the Christmas set plays instead: kids' choir,
+ * royal herald, mariachi, African harmony, sleigh ride, marching band,
+ * handbells — the gentler takes Sarah would approve of.
  */
 export function celebrationAudioUrl(weekday: number, date: Date = new Date()): string {
-  void date
-  return `${import.meta.env.BASE_URL}sounds/celebration-${WEEKDAY_NAMES[weekday]}.mp3`
+  const folder = date.getMonth() === 11 ? 'sounds/christmas/' : 'sounds/'
+  return `${import.meta.env.BASE_URL}${folder}celebration-${WEEKDAY_NAMES[weekday]}.mp3`
 }
 
 const celebrationAudioCache = new Map<string, HTMLAudioElement>()
